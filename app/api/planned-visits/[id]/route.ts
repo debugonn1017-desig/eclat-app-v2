@@ -1,9 +1,16 @@
 // 来店予定の個別操作
 //   PATCH  /api/planned-visits/[id] -> 編集・ステータス変更
+//   PATCH  /api/planned-visits/[id]?calendar=1 -> スタッフ用カレンダーから編集・キャンセル
 //   DELETE /api/planned-visits/[id] -> 削除
 import { NextResponse } from 'next/server'
 import { requireUser, checkPermission } from '@/lib/auth'
+import { businessDateJST } from '@/lib/dateUtils'
+import { calendarPlanFields, parseCalendarPlanChanges } from '@/lib/plannedVisitCalendar'
 import { createClient } from '@/lib/supabase/server'
+
+const conflict = '別の画面で来店予定が変更されました。一覧を更新してください。'
+const calendarPatchFields = new Set<string>(['expected_updated_at', 'status', ...calendarPlanFields])
+const versionFormat = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/
 
 /**
  * 来店予定が操作者のスコープに入っているか検証する。
@@ -31,12 +38,75 @@ async function verifyOwnership(plannedVisitId: number) {
   return profile
 }
 
+async function patchFromCalendar(request: Request, id: string) {
+  const profile = await requireUser()
+  if (profile.role !== 'admin') {
+    return NextResponse.json({ error: '来店予定カレンダーはスタッフ専用です' }, { status: 403 })
+  }
+  if (!profile.is_owner) {
+    for (const permission of ['顧客.閲覧', '顧客.編集']) {
+      if (!(await checkPermission(permission))) {
+        return NextResponse.json({ error: `${permission} の権限がありません` }, { status: 403 })
+      }
+    }
+  }
+
+  const planId = Number(id)
+  if (!/^\d+$/.test(id) || !Number.isSafeInteger(planId) || planId < 1) {
+    return NextResponse.json({ error: '対象が見つかりません' }, { status: 404 })
+  }
+  const body = await request.json().catch(() => null)
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !calendarPatchFields.has(key))) {
+    return NextResponse.json({ error: '不正なリクエスト' }, { status: 400 })
+  }
+
+  const expectedUpdatedAt = body.expected_updated_at
+  if (typeof expectedUpdatedAt !== 'string' || !versionFormat.test(expectedUpdatedAt) || !Number.isFinite(Date.parse(expectedUpdatedAt))) {
+    return NextResponse.json({ error: '来店予定を取得し直してください' }, { status: 400 })
+  }
+
+  const cutoff = businessDateJST()
+  let changes
+  if (body.status !== undefined) {
+    if (body.status !== 'キャンセル' || Object.keys(body).length !== 2) {
+      return NextResponse.json({ error: '不正なリクエスト' }, { status: 400 })
+    }
+    changes = { status: 'キャンセル' }
+  } else {
+    changes = parseCalendarPlanChanges(body, cutoff)
+    if (typeof changes === 'string') return NextResponse.json({ error: changes }, { status: 400 })
+    if (!Object.keys(changes).length) {
+      return NextResponse.json({ error: '変更内容を入力してください' }, { status: 400 })
+    }
+  }
+
+  // 同じミリ秒に保存されても、前の更新日時を再利用しない。
+  const updatedAt = new Date(Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1)).toISOString()
+  const supabase = await createClient()
+  const { data, error } = await supabase.from('planned_visits')
+    .update({ ...changes, updated_at: updatedAt })
+    .eq('id', planId)
+    .eq('updated_at', expectedUpdatedAt)
+    .eq('status', '予定')
+    .is('visit_id', null)
+    .gte('planned_date', cutoff)
+    .select()
+    .maybeSingle()
+
+  if (error) return NextResponse.json({ error: '来店予定を保存できませんでした' }, { status: 500 })
+  if (!data) return NextResponse.json({ error: conflict }, { status: 409 })
+  return NextResponse.json(data)
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await params
+    if (new URL(request.url).searchParams.get('calendar') === '1') {
+      return await patchFromCalendar(request, id)
+    }
     await verifyOwnership(Number(id))
     const supabase = await createClient()
 
@@ -80,7 +150,7 @@ export async function PATCH(
       : await update.eq('updated_at', expectedUpdatedAt).eq('status', '予定').select().maybeSingle()
 
     if (!error && !data) {
-      return NextResponse.json({ error: '別の画面で来店予定が変更されました。一覧を更新してください。' }, { status: 409 })
+      return NextResponse.json({ error: conflict }, { status: 409 })
     }
 
     if (error) {

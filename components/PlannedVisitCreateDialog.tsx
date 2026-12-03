@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { businessDateJST } from '@/lib/dateUtils'
+import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 import CustomerGoalsOverlay from './CustomerGoalsOverlay'
 import styles from './PlannedVisitCreateDialog.module.css'
 
@@ -27,8 +28,10 @@ type Props = {
   date: string
   castOptions: readonly CastOption[]
   initialCastName: string
+  plan?: PlannedVisitCalendarItem
   onClose: () => void
   onSaved: (result: { date: string; castName: string }) => void
+  onCancelled?: () => void
 }
 
 function customerName(customer: CustomerOption) {
@@ -54,20 +57,31 @@ function searchMessage(castName: string, query: string, search: CustomerSearch |
   return '登録するお客様を選んでください。'
 }
 
-export default function PlannedVisitCreateDialog({ date, castOptions, initialCastName, onClose, onSaved }: Props) {
-  const [plannedDate, setPlannedDate] = useState(date)
+function inputTime(value: string | null | undefined) {
+  const match = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(value?.trim() ?? '')
+  return match && Number(match[1]) < 24 ? `${match[1].padStart(2, '0')}:${match[2]}` : ''
+}
+
+export default function PlannedVisitCreateDialog({ date, castOptions, initialCastName, plan, onClose, onSaved, onCancelled }: Props) {
+  const originalTime = inputTime(plan?.planned_time)
+  const [plannedDate, setPlannedDate] = useState(plan?.planned_date ?? date)
   const [castId, setCastId] = useState(() => castOptions.find(cast => cast.cast_name === initialCastName)?.id ?? '')
   const [keyword, setKeyword] = useState('')
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerOption | null>(null)
   const [search, setSearch] = useState<CustomerSearch | null>(null)
-  const [time, setTime] = useState('')
-  const [partySize, setPartySize] = useState('')
-  const [hasDouhan, setHasDouhan] = useState(false)
-  const [memo, setMemo] = useState('')
+  const [time, setTime] = useState(originalTime)
+  const [partySize, setPartySize] = useState(String(plan?.party_size ?? ''))
+  const [hasDouhan, setHasDouhan] = useState(Boolean(plan?.has_douhan))
+  const [memo, setMemo] = useState(plan?.memo ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [needsRefresh, setNeedsRefresh] = useState(false)
+  const [confirmingCancellation, setConfirmingCancellation] = useState(false)
   const saving = useRef(false)
   const selection = useRef<HTMLParagraphElement>(null)
+  const confirmBackButton = useRef<HTMLButtonElement>(null)
+  const cancelPlanButton = useRef<HTMLButtonElement>(null)
+  const wasConfirming = useRef(false)
   const searchId = useId()
   const cast = castOptions.find(option => option.id === castId)
   const castName = cast?.cast_name ?? ''
@@ -75,10 +89,33 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
   const searchKey = JSON.stringify([castName, query])
   const currentSearch = search?.key === searchKey ? search : null
   const selectionDetails = selectedCustomer && customerDetails(selectedCustomer)
+  const people = partySize === '' ? null : Number(partySize)
+  const fields = {
+    planned_date: plannedDate,
+    planned_time: time || null,
+    party_size: people,
+    has_douhan: hasDouhan,
+    memo: memo.trim() || null,
+  }
+  // 変更していない時刻の秒や未設定値は保存時にそのまま残す。
+  const changes = plan ? {
+    ...(fields.planned_date !== plan.planned_date ? { planned_date: fields.planned_date } : {}),
+    ...(time !== originalTime ? { planned_time: fields.planned_time } : {}),
+    ...(people !== plan.party_size ? { party_size: people } : {}),
+    ...(hasDouhan !== Boolean(plan.has_douhan) ? { has_douhan: hasDouhan } : {}),
+    ...(fields.memo !== (plan.memo?.trim() || null) ? { memo: fields.memo } : {}),
+  } : {}
+  const hasChanges = Object.keys(changes).length > 0
 
   useEffect(() => {
     if (selectedCustomer) selection.current?.focus({ preventScroll: true })
   }, [selectedCustomer])
+
+  useEffect(() => {
+    if (confirmingCancellation) confirmBackButton.current?.focus()
+    else if (wasConfirming.current) cancelPlanButton.current?.focus()
+    wasConfirming.current = confirmingCancellation
+  }, [confirmingCancellation])
 
   useEffect(() => {
     if (!castName || !query) return
@@ -109,65 +146,108 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
     }
   }, [castName, query, searchKey])
 
+  async function saveRequest(payload: Record<string, unknown>, fallback: string) {
+    if (saving.current || needsRefresh) return false
+    saving.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const path = plan ? `/api/planned-visits/${plan.id}?calendar=1` : '/api/planned-visits?calendar=1'
+      const response = await fetch(path, {
+        method: plan ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(plan ? { ...payload, expected_updated_at: plan.updated_at } : payload),
+      })
+      if (!response.ok) {
+        if (plan && response.status === 409) {
+          setNeedsRefresh(true)
+          throw new Error('来店予定が変更されています。画面を閉じて、最新の予定を開き直してください。')
+        }
+        const data = await response.json().catch(() => null)
+        throw new Error(typeof data?.error === 'string' ? data.error : fallback)
+      }
+      return true
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : fallback)
+      saving.current = false
+      setBusy(false)
+      return false
+    }
+  }
+
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving.current) return
-    setError('')
+    if (saving.current || needsRefresh) return
 
     if (!plannedDate || plannedDate < businessDateJST()) {
       setError('来店日は本営業日以降を選んでください。')
+      return
+    }
+    if ((!plan || 'party_size' in changes) && people !== null && (!Number.isInteger(people) || people < 1 || people > 999)) {
+      setError('人数は1〜999の整数を入力してください。')
+      return
+    }
+
+    if (plan) {
+      if (hasChanges && await saveRequest(changes, '来店予定の変更を保存できませんでした。')) {
+        onSaved({ date: plannedDate, castName: plan.cast_name })
+      }
       return
     }
     if (!cast || !selectedCustomer || selectedCustomer.cast_name !== cast.cast_name) {
       setError('担当キャストとお客様を選んでください。')
       return
     }
-    const people = partySize === '' ? null : Number(partySize)
-    if (people !== null && (!Number.isInteger(people) || people < 1 || people > 999)) {
-      setError('人数は1〜999の整数を入力してください。')
-      return
-    }
+    const saved = await saveRequest({ customer_id: selectedCustomer.id, cast_id: cast.id, ...fields }, '来店予定を登録できませんでした。')
+    if (saved) onSaved({ date: plannedDate, castName: cast.cast_name })
+  }
 
-    saving.current = true
-    setBusy(true)
-    try {
-      const response = await fetch('/api/planned-visits?calendar=1', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customer_id: selectedCustomer.id,
-          cast_id: cast.id,
-          planned_date: plannedDate,
-          planned_time: time || null,
-          party_size: people,
-          has_douhan: hasDouhan,
-          memo: memo.trim() || null,
-        }),
-      })
-      if (!response.ok) {
-        const data = await response.json().catch(() => null)
-        throw new Error(typeof data?.error === 'string' ? data.error : '来店予定を登録できませんでした。')
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '来店予定を登録できませんでした。')
-      saving.current = false
-      setBusy(false)
-      return
+  async function cancelPlan() {
+    if (plan && await saveRequest({ status: 'キャンセル' }, '来店予定をキャンセルできませんでした。')) {
+      (onCancelled ?? onClose)()
     }
+  }
 
-    onSaved({ date: plannedDate, castName: cast.cast_name })
+  function backToEditor() {
+    if (!needsRefresh) setError('')
+    setConfirmingCancellation(false)
+  }
+
+  const planIdentity = plan && <dl className={styles.identity}>
+    <div><dt>お客様名</dt><dd>{plan.customer_name || '名前未登録'}</dd></div>
+    <div><dt>担当キャスト</dt><dd>{plan.cast_name || '担当未設定'}</dd></div>
+  </dl>
+  const errorMessage = error && <p className={styles.error} role="alert">{error}</p>
+
+  if (confirmingCancellation) {
+    return <CustomerGoalsOverlay title="来店予定のキャンセル" onClose={backToEditor} busy={busy}>
+      <div className={styles.form}>
+        {planIdentity}
+        <p className={styles.confirmMessage}>{plan?.planned_date.replaceAll('-', '/')}の予定をキャンセルしますか？</p>
+        {errorMessage}
+        <footer className={styles.footer}>
+          <button type="button" ref={confirmBackButton} className={styles.secondary} disabled={busy} onClick={backToEditor}>
+            編集に戻る
+          </button>
+          <button type="button" className={styles.danger} disabled={busy || needsRefresh} onClick={() => void cancelPlan()}>
+            {busy ? 'キャンセル中…' : '予定をキャンセルする'}
+          </button>
+        </footer>
+      </div>
+    </CustomerGoalsOverlay>
   }
 
   return (
-    <CustomerGoalsOverlay title="来店予定を登録" onClose={onClose} busy={busy}>
+    <CustomerGoalsOverlay title={plan ? '来店予定を編集' : '来店予定を登録'} onClose={onClose} busy={busy}>
       <form className={styles.form} onSubmit={register}>
-        <div className={styles.grid}>
+        {planIdentity}
+        <div className={plan ? undefined : styles.grid}>
           <label className={styles.field}>
             来店日
             <input type="date" required min={businessDateJST()} value={plannedDate} disabled={busy}
               onChange={event => setPlannedDate(event.target.value)} />
           </label>
-          <label className={styles.field}>
+          {!plan && <label className={styles.field}>
             担当キャスト
             <select required value={castId} disabled={busy} onChange={event => {
               setCastId(event.target.value)
@@ -179,10 +259,10 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
               <option value="">キャストを選択</option>
               {castOptions.map(option => <option key={option.id} value={option.id}>{option.cast_name}</option>)}
             </select>
-          </label>
+          </label>}
         </div>
 
-        <div className={styles.customerSearch}>
+        {!plan && <div className={styles.customerSearch}>
           <label className={styles.field}>
             お客様名
             <input type="search" maxLength={100} autoComplete="off" aria-describedby={searchId}
@@ -221,7 +301,7 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
               })}
             </ul>
           )}
-        </div>
+        </div>}
 
         <div className={styles.grid}>
           <label className={styles.field}>
@@ -230,7 +310,8 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
           </label>
           <label className={styles.field}>
             人数 <small>任意</small>
-            <input type="number" min="1" max="999" inputMode="numeric" value={partySize} disabled={busy}
+            <input type="number" min={plan ? undefined : 1} max={plan ? undefined : 999}
+              inputMode="numeric" value={partySize} disabled={busy}
               onChange={event => setPartySize(event.target.value)} />
           </label>
         </div>
@@ -243,10 +324,14 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
           <textarea rows={3} maxLength={2000} value={memo} disabled={busy} onChange={event => setMemo(event.target.value)} />
         </label>
 
-        {error && <p className={styles.error} role="alert">{error}</p>}
+        {errorMessage}
         <footer className={styles.footer}>
-          <button type="submit" disabled={busy || !cast || !selectedCustomer || !plannedDate}>
-            {busy ? '登録中…' : '登録する'}
+          {plan && <button type="button" ref={cancelPlanButton} className={styles.secondary}
+            disabled={busy || needsRefresh} onClick={() => { setError(''); setConfirmingCancellation(true) }}>
+            予定をキャンセル
+          </button>}
+          <button type="submit" disabled={busy || needsRefresh || !plannedDate || (plan ? !hasChanges : !cast || !selectedCustomer)}>
+            {plan ? (busy ? '保存中…' : '変更を保存') : (busy ? '登録中…' : '登録する')}
           </button>
         </footer>
       </form>

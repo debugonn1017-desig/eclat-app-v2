@@ -136,8 +136,36 @@
   overflow-wrap: anywhere;
 }
 
+.identity {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--goal-border);
+  border-radius: 8px;
+  background: #fff4f8;
+  overflow-wrap: anywhere;
+}
+
+.identity dt {
+  color: var(--text-muted, #6d5b66);
+  font-size: 11px;
+}
+
+.identity dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.confirmMessage {
+  margin: 0;
+}
+
 .footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
 }
 
@@ -155,6 +183,17 @@
 .form .footer button:disabled {
   opacity: .55;
   cursor: default;
+}
+
+.form .footer .secondary {
+  border-color: var(--goal-border);
+  background: white;
+  color: #9d274d;
+}
+
+.form .footer .danger {
+  border-color: #912443;
+  background: #912443;
 }
 
 @media (max-width: 390px) {

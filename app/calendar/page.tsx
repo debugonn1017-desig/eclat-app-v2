@@ -24,6 +24,7 @@ import {
   type CustomerActionTarget,
 } from '@/hooks/useCustomerListActions'
 import { fetchAllPaginated } from '@/lib/supabaseHelpers'
+import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 import { CAST_TIER_GROUPS, CastTier, type CustomerRank } from '@/types'
 import { useScrollTopOnMount } from '@/hooks/useScrollTopOnMount'
 import { useCustomerListScroll } from '@/hooks/useCustomerListScroll'
@@ -115,8 +116,10 @@ export default function CalendarPage() {
   const [loaded, setLoaded] = useState(false)
   const [calendarView, setCalendarView] = useState<'history' | 'planned'>('history')
   const [plannedRevision, setPlannedRevision] = useState(0)
-  const [plannedDateToCreate, setPlannedDateToCreate] = useState<string | null>(null)
-  const [lastSavedPlan, setLastSavedPlan] = useState<{ date: string; castName: string } | null>(null)
+  const [plannedVisitEditor, setPlannedVisitEditor] = useState<{ date: string; plan?: PlannedVisitCalendarItem } | null>(null)
+  const [plannedVisitFeedback, setPlannedVisitFeedback] = useState<{
+    date: string; castName: string; action: '登録' | '更新' | 'キャンセル'
+  } | null>(null)
   const showPlanned = calendarView === 'planned' && me?.canViewPlannedVisits === true
   // admin/owner 用: カレンダー上で「全体 / 特定キャスト」を切り替え
   const [castFilter, setCastFilter] = useState<string>('')
@@ -586,14 +589,29 @@ export default function CalendarPage() {
     if (showPlanned) setPlannedRevision(value => value + 1)
   }
   const openPlannedVisitForm = (date: string) => {
-    setLastSavedPlan(null)
-    setPlannedDateToCreate(date)
+    setPlannedVisitFeedback(null)
+    setPlannedVisitEditor({ date })
+  }
+  const editPlannedVisit = (plan: PlannedVisitCalendarItem) => {
+    setPlannedVisitFeedback(null)
+    setPlannedVisitEditor({ date: plan.planned_date, plan })
+  }
+  const closePlannedVisitEditor = () => {
+    setPlannedVisitEditor(null)
+    if (plannedVisitEditor?.plan) setPlannedRevision(value => value + 1)
   }
   const handlePlannedVisitSaved = (plan: { date: string; castName: string }) => {
-    setPlannedDateToCreate(null)
-    setLastSavedPlan(plan)
+    setPlannedVisitEditor(null)
+    setPlannedVisitFeedback({ ...plan, action: plannedVisitEditor?.plan ? '更新' : '登録' })
     setMonth(plan.date.slice(0, 7))
     setPlannedCastFilter(current => current ? plan.castName : '')
+    setPlannedRevision(value => value + 1)
+  }
+  const handlePlannedVisitCancelled = () => {
+    const plan = plannedVisitEditor?.plan
+    if (!plan) return
+    setPlannedVisitEditor(null)
+    setPlannedVisitFeedback({ date: plan.planned_date, castName: plan.cast_name, action: 'キャンセル' })
     setPlannedRevision(value => value + 1)
   }
   const sidebarWidth = 200
@@ -733,15 +751,16 @@ export default function CalendarPage() {
         )}
         {showPlanned ? <>
           {castSelector}
-          {lastSavedPlan?.date.startsWith(`${month}-`) && (
+          {plannedVisitFeedback?.date.startsWith(`${month}-`) && (
             <p role="status" style={{ margin: '0 0 10px', color: C.dark2, fontSize: 'var(--text-label, 13px)' }}>
-              {Number(lastSavedPlan.date.slice(5, 7))}月{Number(lastSavedPlan.date.slice(8))}日（{lastSavedPlan.castName}）の来店予定を登録しました
+              {Number(plannedVisitFeedback.date.slice(5, 7))}月{Number(plannedVisitFeedback.date.slice(8))}日（{plannedVisitFeedback.castName}）の来店予定を{plannedVisitFeedback.action}しました
             </p>
           )}
           <PlannedVisitsCalendar month={month} onChangeMonth={changeMonth}
             revision={plannedRevision} onOpenCustomer={setSelectedCustomerId}
-            castFilter={plannedCastFilter} focusDate={lastSavedPlan?.date}
-            onAddPlan={canManageCustomerActions ? openPlannedVisitForm : undefined} />
+            castFilter={plannedCastFilter} focusDate={plannedVisitFeedback?.date}
+            onAddPlan={canManageCustomerActions ? openPlannedVisitForm : undefined}
+            onEditPlan={canManageCustomerActions ? editPlannedVisit : undefined} />
         </> : <>
         {/* 月ナビ（リブランド版：角丸＋桜影） */}
         <div style={{
@@ -1315,13 +1334,15 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {showPlanned && canManageCustomerActions && plannedDateToCreate && (
+      {showPlanned && canManageCustomerActions && plannedVisitEditor && (
         <PlannedVisitCreateDialog
-          date={plannedDateToCreate}
+          date={plannedVisitEditor.date}
+          plan={plannedVisitEditor.plan}
           castOptions={castOptions}
           initialCastName={plannedCastFilter}
-          onClose={() => setPlannedDateToCreate(null)}
+          onClose={closePlannedVisitEditor}
           onSaved={handlePlannedVisitSaved}
+          onCancelled={handlePlannedVisitCancelled}
         />
       )}
 

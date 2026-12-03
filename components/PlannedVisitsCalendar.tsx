@@ -13,6 +13,7 @@ type Props = {
   castFilter: string
   onOpenCustomer: (customerId: string) => void
   onAddPlan?: (date: string) => void
+  onEditPlan?: (plan: PlannedVisitCalendarItem) => void
   focusDate?: string
   revision: number
 }
@@ -52,7 +53,7 @@ function monthLayout(month: string) {
   return { year, monthNumber, firstWeekday, daysInMonth, lastWeek }
 }
 
-export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter, onOpenCustomer, onAddPlan, focusDate, revision }: Props) {
+export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter, onOpenCustomer, onAddPlan, onEditPlan, focusDate, revision }: Props) {
   const today = useJstToday()
   const businessDate = today ? businessDateJST() : null
   const [selectedWeeks, setSelectedWeeks] = useState<Record<string, number>>({})
@@ -219,6 +220,7 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
               {dayPlans.length > 0 && <ul className={styles.planList}>
                 {dayPlans.map(plan => {
                   const time = clockTime(plan.planned_time)
+                  const customerName = plan.customer_name || '名前未登録'
                   return (
                     <li key={plan.id} className={styles.plan} data-planned-visit-id={plan.id} data-douhan={Boolean(plan.has_douhan)}>
                       <div className={styles.planLabels}>
@@ -229,7 +231,7 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
                       </div>
                       <div className={styles.planDetails}>
                         <button type="button" className={styles.customer} onClick={() => onOpenCustomer(plan.customer_id)}>
-                          {plan.customer_name || '名前未登録'}
+                          {customerName}
                         </button>
                         <div className={styles.meta}>
                           <span>{plan.cast_name || '担当未設定'}</span>
@@ -237,6 +239,17 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
                         </div>
                         {plan.memo?.trim() && <p className={styles.memo}>{plan.memo}</p>}
                       </div>
+                      {onEditPlan && businessDate && date >= businessDate && (
+                        <button
+                          type="button"
+                          className={styles.editButton}
+                          aria-label={`${customerName}の来店予定を編集`}
+                          onClick={() => {
+                            if (date >= businessDateJST()) onEditPlan(plan)
+                            else reload()
+                          }}
+                        >編集</button>
+                      )}
                     </li>
                   )
                 })}

@@ -27,11 +27,13 @@ const cast = { id: '11111111-1111-4111-8111-111111111111', role: 'cast', cast_na
 const calendarPath = '?calendar=1&month=2026-12'
 const beforeCutoff = '2026-12-02T18:59:59Z'
 const afterCutoff = '2026-12-02T19:00:00Z'
+const initialVersion = '2026-12-02T12:00:00.000001+00:00'
 
 function plan(id, overrides = {}) {
   return {
     id, customer_id: 500, cast_id: cast.id, planned_date: '2026-12-03',
     planned_time: '21:30', party_size: 2, has_douhan: true, memo: '予定のメモ', status: '予定',
+    visit_id: null, updated_at: initialVersion,
     customers: { customer_name: 'テスト顧客', cast_name: '担当A' },
     ...overrides,
   }
@@ -44,6 +46,7 @@ function fixture({
   const permissions = []
   const cursors = []
   const inserts = []
+  const updates = []
   let tableQueries = 0
 
   function from(table) {
@@ -61,30 +64,50 @@ function fixture({
     let matching = rows.slice()
     let fields = []
     let inserted = null
+    let updatePayload = null
     const value = (row, column) => column.split('.').reduce((data, key) => data?.[key], row)
     const query = {
       select(columns) {
-        if (inserted) return this
-        const [planFields, customerFields] = columns.split(',customers!inner(')
-        assert.equal(customerFields, 'customer_name,cast_name)')
-        fields = [...planFields.split(','), 'customers']
+        if (inserted || updatePayload) return this
+        if (columns === 'customer_id, customers!inner(cast_name)') {
+          fields = ['customer_id', 'customers']
+        } else {
+          const [planFields, customerFields] = columns.split(',customers!inner(')
+          assert.equal(customerFields, 'customer_name,cast_name)')
+          fields = [...planFields.split(','), 'customers']
+        }
         return this
       },
       eq(column, expected) { matching = matching.filter(row => value(row, column) === expected); return this },
+      is(column, expected) { matching = matching.filter(row => value(row, column) === expected); return this },
       gte(column, expected) { matching = matching.filter(row => value(row, column) >= expected); return this },
       lt(column, expected) { matching = matching.filter(row => value(row, column) < expected); return this },
       gt(column, expected) { cursors.push(expected); matching = matching.filter(row => value(row, column) > expected); return this },
       order(column) { matching.sort((a, b) => value(a, column) > value(b, column) ? 1 : -1); return this },
       limit(count) { assert.equal(count, 200); matching = matching.slice(0, count); return this },
-      update() { assert.fail('Opening the calendar must not update expired plans') },
+      update(payload) { updatePayload = Object.fromEntries(Object.entries(payload)); return this },
       insert(values) {
         assert.equal(values.length, 1)
         inserted = Object.fromEntries(Object.entries(values[0]))
         inserts.push(inserted)
         return this
       },
-      async single() { return { data: { id: 880, ...inserted }, error: null } },
+      async single() {
+        if (inserted) return { data: { id: 880, ...inserted }, error: null }
+        return this.maybeSingle()
+      },
+      async maybeSingle() {
+        if (dbError) return { data: null, error: dbError }
+        const row = matching[0]
+        if (!row) return { data: null, error: null }
+        assert.equal(matching.length, 1)
+        if (!updatePayload) return { data: row, error: null }
+        Object.assign(row, updatePayload)
+        updates.push(updatePayload)
+        return { data: row, error: null }
+      },
       then(resolve) {
+        assert.equal(updatePayload, null, 'Opening the calendar must not update expired plans')
         const data = dbError ? null : matching.map(row => Object.fromEntries(fields.map(key => [key, row[key]])))
         return Promise.resolve({ data, error: dbError }).then(resolve)
       },
@@ -96,7 +119,13 @@ function fixture({
     constructor(...values) { super(...(values.length ? values : [now])) }
     static now() { return Date.parse(now) }
   }
-  const { GET, POST } = load('app/api/planned-visits/route.ts', {
+  const globals = { Date: FixedDate, Error, URL }
+  const dateUtils = load('lib/dateUtils.ts', {}, globals)
+  const calendarHelpers = load('lib/plannedVisitCalendar.ts', {
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/starCustomerGoals': goalHelpers,
+  }, globals)
+  const mocks = {
     'next/server': { NextResponse: Response },
     '@/lib/auth': {
       requireUser: async () => {
@@ -110,16 +139,23 @@ function fixture({
     },
     '@/lib/supabase/server': { createClient: async () => ({ from }) },
     '@/lib/starCustomerGoals': goalHelpers,
-    '@/lib/dateUtils': load('lib/dateUtils.ts', {}, { Date: FixedDate }),
-  }, { Date: FixedDate, Error, URL })
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/plannedVisitCalendar': calendarHelpers,
+  }
+  const { GET, POST } = load('app/api/planned-visits/route.ts', mocks, globals)
+  const { PATCH } = load('app/api/planned-visits/[id]/route.ts', mocks, globals)
 
   return {
     read: (path = calendarPath) => GET(new Request(`https://eclat.test/api/planned-visits${path}`)),
     post: (body, path = '?calendar=1') => POST(new Request(`https://eclat.test/api/planned-visits${path}`, {
       method: 'POST', body: JSON.stringify(body),
     })),
+    patch: (body, id = '1', path = '?calendar=1') => PATCH(new Request(`https://eclat.test/api/planned-visits/${id}${path}`, {
+      method: 'PATCH', body: JSON.stringify(body),
+    }), { params: Promise.resolve({ id }) }),
     cursors,
     inserts,
+    updates,
     permissions,
     get tableQueries() { return tableQueries },
   }
@@ -146,7 +182,7 @@ test('staff sees all pending plans for the month, with the current customer assi
   assert.ok(first && second)
   assert.deepEqual(first, {
     id: first.id, customer_id: '500', ...current, planned_date: '2026-12-03',
-    planned_time: '21:30', party_size: 2, has_douhan: true, memo: '予定のメモ',
+    planned_time: '21:30', party_size: 2, has_douhan: true, memo: '予定のメモ', updated_at: initialVersion,
   })
   assert.equal(second.cast_name, current.cast_name)
   assert.equal(second.planned_time, null)
@@ -262,5 +298,99 @@ test('the existing registration path still works for a cast customer', async () 
   assert.deepEqual(env.inserts, [{
     ...planInput, customer_id: 500, planned_date: '2026-12-01', party_size: 2, status: '予定',
   }])
+  assert.deepEqual(env.permissions, [])
+})
+
+test('an imported planned visit can be edited and then cancelled in place', async () => {
+  const imported = plan(1, { memo: 'TimeTree取込のメモ', cast_id: 'former-cast', has_douhan: null, created_at: initialVersion })
+  const other = plan(2)
+  const env = fixture({ rows: [imported, other] })
+  const visible = await (await env.read()).json()
+  const updated = await env.patch({
+    expected_updated_at: visible[0].updated_at, planned_date: '2026-12-13', planned_time: '22:15',
+    party_size: 5, memo: '  変更済み  ',
+  })
+  assert.equal(updated.status, 200)
+  const saved = await updated.json()
+  assert.notEqual(saved.updated_at, initialVersion)
+  assert.deepEqual(env.updates[0], {
+    planned_date: '2026-12-13', planned_time: '22:15', party_size: 5, memo: '変更済み', updated_at: saved.updated_at,
+  })
+  assert.equal(saved.id, 1)
+  assert.equal(saved.customer_id, imported.customer_id)
+  assert.equal(saved.cast_id, 'former-cast')
+  assert.equal(saved.created_at, initialVersion)
+  assert.equal(saved.has_douhan, null)
+  assert.equal(saved.status, '予定')
+  assert.equal(saved.visit_id, null)
+  assert.equal(other.updated_at, initialVersion)
+  assert.equal((await env.patch({ status: 'キャンセル', expected_updated_at: initialVersion })).status, 409)
+
+  const cancelled = await env.patch({ status: 'キャンセル', expected_updated_at: saved.updated_at })
+  assert.equal(cancelled.status, 200)
+  const cancellation = await cancelled.json()
+  assert.ok(Date.parse(cancellation.updated_at) > Date.parse(saved.updated_at))
+  assert.deepEqual(cancellation, { ...saved, status: 'キャンセル', updated_at: cancellation.updated_at })
+  assert.deepEqual(env.updates[1], { status: 'キャンセル', updated_at: cancellation.updated_at })
+  assert.deepEqual((await (await env.read()).json()).map(row => row.id), [2])
+  assert.deepEqual(env.inserts, [])
+})
+
+test('calendar mutations require an authorized staff session before accessing planned visits', async () => {
+  const body = { expected_updated_at: initialVersion, memo: '変更済み' }
+  for (const [options, code] of [
+    [{ profile: null }, 401], [{ profile: cast }, 403], [{ profile: { ...cast, is_owner: true } }, 403],
+    [{ canView: false }, 403], [{ canEdit: false }, 403],
+  ]) {
+    const env = fixture(options)
+    assert.equal((await env.patch(body)).status, code)
+    assert.equal((await env.patch({ expected_updated_at: initialVersion, status: 'キャンセル' })).status, code)
+    assert.equal(env.tableQueries, 0)
+  }
+  const owner = fixture({ profile: { ...staff, is_owner: true }, canView: false, canEdit: false, rows: [plan(1)] })
+  assert.equal((await owner.patch(body)).status, 200)
+  assert.deepEqual(owner.permissions, [])
+})
+
+test('calendar mutations reject invalid fields, versions, identity, and actual visit changes', async () => {
+  const env = fixture({ rows: [plan(1)] })
+  const version = { expected_updated_at: initialVersion }
+  for (const body of [
+    { memo: '変更済み' }, { ...version, expected_updated_at: 'broken', memo: '変更済み' }, version,
+    { ...version, cast_id: cast.id }, { ...version, customer_id: 300 }, { ...version, amount: 42 },
+    { ...version, status: '来店済み', visit_id: 12 }, { ...version, status: '予定' },
+    { ...version, status: 'キャンセル', memo: '変更済み' },
+    { ...version, planned_date: '2026-12-01' }, { ...version, planned_date: '2027-02-29' },
+    { ...version, planned_time: '24:00' }, { ...version, party_size: 1000 },
+    { ...version, has_douhan: 'yes' }, { ...version, memo: '字'.repeat(2001) },
+  ]) {
+    assert.equal((await env.patch(body)).status, 400, JSON.stringify(Object.keys(body)))
+  }
+  assert.equal((await env.patch({ ...version, memo: '変更済み' }, '1e0')).status, 404)
+  assert.equal(env.tableQueries, 0)
+})
+
+test('concurrent, past, completed, and already-cancelled plans cannot be overwritten', async () => {
+  const body = { expected_updated_at: initialVersion, memo: '変更済み' }
+  for (const overrides of [
+    { status: '来店済み' }, { status: 'キャンセル' }, { updated_at: '2026-12-02T16:00:00Z' },
+    { planned_date: '2026-12-01' }, { visit_id: 35 },
+  ]) {
+    const env = fixture({ rows: [plan(1, overrides)] })
+    assert.equal((await env.patch(body)).status, 409)
+    assert.equal((await env.patch({ expected_updated_at: initialVersion, status: 'キャンセル' })).status, 409)
+    assert.deepEqual(env.updates, [])
+  }
+  const before = fixture({ rows: [plan(1, { planned_date: '2026-12-02' })] })
+  const after = fixture({ rows: [plan(1, { planned_date: '2026-12-02' })], now: afterCutoff })
+  assert.equal((await before.patch(body)).status, 200)
+  assert.equal((await after.patch(body)).status, 409)
+})
+
+test('cast can still edit an owned plan through the existing customer workflow', async () => {
+  const env = fixture({ profile: cast, rows: [plan(1)] })
+  const response = await env.patch({ status: '来店済み', visit_id: 27, party_size: '3' }, '1', '')
+  assert.equal(response.status, 200)
+  assert.deepEqual(env.updates, [{ updated_at: new Date(beforeCutoff).toISOString(), party_size: 3, status: '来店済み', visit_id: 27 }])
   assert.deepEqual(env.permissions, [])
 })

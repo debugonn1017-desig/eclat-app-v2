@@ -6,10 +6,10 @@
 //   POST /api/planned-visits?calendar=1  -> create from the staff calendar
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, checkPermission } from '@/lib/auth'
-import { businessDateJST, parseJSTDate, toJSTDateString } from '@/lib/dateUtils'
+import { businessDateJST } from '@/lib/dateUtils'
 import { createClient } from '@/lib/supabase/server'
 import { GOAL_UUID, goalMonthBounds, validGoalMonth } from '@/lib/starCustomerGoals'
-import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
+import { parseCalendarPlanChanges, type PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 import type { PlannedVisit } from '@/types'
 
 async function autoCancelExpired() {
@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
       let afterId = 0
       for (;;) {
         const { data, error } = await supabase.from('planned_visits')
-          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,memo,customers!inner(customer_name,cast_name)')
+          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,memo,updated_at,customers!inner(customer_name,cast_name)')
           .eq('status', '予定').gte('planned_date', from).lt('planned_date', end)
           .gt('id', afterId).order('id').limit(200)
         if (error) return NextResponse.json({ error: '来店予定を取得できませんでした' }, { status: 500 })
@@ -191,32 +191,14 @@ function parseCalendarPlan(body: Record<string, unknown>): PlannedVisitInsert | 
   const castId = body.cast_id
   if (typeof castId !== 'string' || !GOAL_UUID.test(castId)) return '担当キャストを選択してください'
 
-  const plannedDate = body.planned_date
-  if (typeof plannedDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(plannedDate) || !validGoalMonth(plannedDate.slice(0, 7))) {
-    return '正しい来店予定日を入力してください'
-  }
-  const date = parseJSTDate(plannedDate)
-  if (!Number.isFinite(date.getTime()) || toJSTDateString(date) !== plannedDate) return '正しい来店予定日を入力してください'
-  if (plannedDate < businessDateJST()) return '来店予定日は現在の営業日以降を選んでください'
-
-  const plannedTime = body.planned_time ?? null
-  if (plannedTime !== null && (typeof plannedTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(plannedTime))) {
-    return '来店予定時間は時・分で入力してください'
-  }
-  const partySize = body.party_size ?? null
-  if (partySize !== null && (typeof partySize !== 'number' || !Number.isInteger(partySize) || partySize < 1 || partySize > 999)) {
-    return '人数は1〜999人で入力してください'
-  }
-  if (typeof body.has_douhan !== 'boolean') return '同伴の有無を選んでください'
-
-  const rawMemo = body.memo ?? null
-  if (rawMemo !== null && typeof rawMemo !== 'string') return 'メモは文字で入力してください'
-  const memo = rawMemo?.trim() || null
-  if (memo && memo.length > 2000) return 'メモは2000文字以内で入力してください'
-
+  const changes = parseCalendarPlanChanges(body, businessDateJST())
+  if (typeof changes === 'string') return changes
+  if (!changes.planned_date) return '正しい来店予定日を入力してください'
+  if (typeof changes.has_douhan !== 'boolean') return '同伴の有無を選んでください'
   return {
-    customer_id: customerId, cast_id: castId, planned_date: plannedDate, planned_time: plannedTime,
-    party_size: partySize, has_douhan: body.has_douhan, memo, status: '予定',
+    customer_id: customerId, cast_id: castId, status: '予定',
+    planned_date: changes.planned_date, planned_time: changes.planned_time ?? null,
+    party_size: changes.party_size ?? null, has_douhan: changes.has_douhan, memo: changes.memo ?? null,
   }
 }
 
