@@ -1,0 +1,52 @@
+.actions {display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.actions button {font:inherit;min-height:32px;border:1px solid #eddee6;border-radius:7px;padding:5px 9px;white-space:nowrap;background:#fff;color:#352b34;cursor:pointer}
+.actions button:disabled {cursor:default;opacity:.6}
+.actions span {font-size:12px}
+.error {color:#933a55}
+.report {display:none}
+@media (pointer:coarse) { .actions button {min-height:44px} }
+
+@page customer-goal-management {size:A4 landscape;margin:7mm}
+@media print {
+  :global(html):has(>:global(body[data-customer-goal-management-print=true])>.report),
+  :global(body[data-customer-goal-management-print=true]):has(>.report) {
+    page:customer-goal-management;
+    display:block!important;
+    overflow:visible!important;
+    width:auto!important;
+    height:auto!important;
+    max-width:none!important;
+    max-height:none!important;
+    min-height:0!important;
+    margin:0!important;
+    padding:0!important;
+    border:0!important;
+    background:#fff!important;
+  }
+  :global(body[data-customer-goal-management-print=true]):has(>.report)>:not(.report) {display:none!important}
+  :global(body[data-customer-goal-management-print=true])>.report {display:block!important}
+  .report {
+    page:customer-goal-management;
+    width:100%;
+    margin:0;
+    color:#302b30;
+    font:8pt/1.3 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",Meiryo,sans-serif;
+    font-variant-numeric:tabular-nums;
+    letter-spacing:normal;
+  }
+  .report * {box-sizing:border-box}
+  .heading {margin-bottom:6px;break-inside:avoid;break-after:avoid}
+  .heading h1 {font-size:13pt;line-height:1.15;font-weight:650;margin:0 0 4px}
+  .heading p {color:#564851;font-size:8pt;margin:0;overflow-wrap:anywhere}
+  .report table {width:100%;table-layout:fixed;border-collapse:collapse;margin:0}
+  .report thead {display:table-header-group}
+  .report thead th {text-align:center;font-size:7.5pt;font-weight:650}
+  .report tr {break-inside:avoid;page-break-inside:avoid}
+  .report th,.report td {border:.45pt solid #b7afb6;padding:3px;vertical-align:middle;overflow-wrap:anywhere}
+  .report tr.category {break-after:avoid;page-break-after:avoid}
+  .category th {text-align:left;border-top:1pt solid #746a73}
+  .report .gutter {padding:0;border-top:0;border-bottom:0}
+  .report td span,.report td strong {display:block;white-space:pre-wrap}
+  .report .number {text-align:right}
+  .report .center {text-align:center}
+}

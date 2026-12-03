@@ -1587,7 +1587,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
             lastVisits={lastVisitDateMap} totals={totalSalesMap} counts={visitCountMap} averages={avgPerVisitMap} patterns={visitPatternMap} staffNames={customerStaffNamesMap} companions={latestCompanionsMap} bottleSearch={bottleSearchTextMap}
             logs={starLogs} revision={refreshKey} busy={markActionBusy || starLogs.busy} canManage={canManageCustomers} isAdmin={isAdmin}
             sortKey={customerSortKey} onSort={setCustomerSortKey} view={starView} onView={setStarView} noReply={noReplyIds}
-            onRemoveStar={removeStars} onNoReply={setNoReply} onSever={severCustomers} onRank={openRankEditor}
+            onAddStar={addStars} onRemoveStar={removeStars} onNoReply={setNoReply} onSever={severCustomers} onRank={openRankEditor}
             onRefresh={() => { void loadFollowUpCustomerIds(); setCustExtrasLoaded(false); refreshCustomers() }} onBusyChange={setGoalsBusy}/>
 
           const categoryGroups: { label: string; color: string; items: Customer[] }[] = dailyStars ? STARRED_CONTACT_CATEGORIES.map(label => ({

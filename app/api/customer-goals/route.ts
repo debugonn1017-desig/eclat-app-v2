@@ -29,6 +29,7 @@ export async function GET(request: Request) {
     const goals: CustomerMonthlyGoal[] = []
     const { start, end } = goalMonthBounds(month), today = todayJST()
     const visits: GoalVisit[] = []
+    const eventEligibleIds: string[] = []
     // 200件ごとのID指定と1000行ずつのページング。失敗を0件として扱わない。
     for (let index = 0; index < ids.length; index += 200) {
       const customerIds = ids.slice(index, index + 200)
@@ -43,8 +44,13 @@ export async function GET(request: Request) {
         .or('is_planned.is.null,is_planned.eq.false').order('id').range(from, to))
       if (batch.length >= 100000) throw new Error('limit')
       visits.push(...batch)
+      const events = await client.from('customer_goal_event_eligibility').select('customer_id')
+        .eq('event_eligible', true).in('customer_id', customerIds).range(0, 199)
+      // Keep the existing list readable while the new table migration is being applied.
+      if (events.error && !['42P01', 'PGRST205'].includes(events.error.code)) throw events.error
+      eventEligibleIds.push(...(events.data ?? []).map(event => String(event.customer_id)))
     }
-    return NextResponse.json({ castId, month, goals, actuals: aggregateGoalVisits(ids, visits, month, today), customerIds: ids, canEdit }, { headers })
+    return NextResponse.json({ castId, month, goals, actuals: aggregateGoalVisits(ids, visits, month, today), customerIds: ids, canEdit, eventEligibleIds }, { headers })
   } catch (error) { return failure(error) }
 }
 export async function PUT(request: Request) {

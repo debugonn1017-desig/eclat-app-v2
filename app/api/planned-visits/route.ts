@@ -5,34 +5,21 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, checkPermission } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
+import { GOAL_UUID, goalMonthBounds, validGoalMonth } from '@/lib/starCustomerGoals'
 
-/** 翌日AM4:00を過ぎた「予定」を自動キャンセルする */
+/** 営業日の翌朝04:00（日本時間）を境に、前日分を過去扱いにする。 */
+function planExpirationDateJST() {
+  return new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
 async function autoCancelExpired() {
   const supabase = await createClient()
-
-  // 現在の日本時間を取得
-  const now = new Date()
-  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000) // UTC+9
-  const jstHour = jst.getUTCHours()
-
-  // 「翌日AM4:00」= planned_date + 1日 の 04:00 JST
-  // つまり現在が AM4:00 以降なら、昨日以前の予定をキャンセル
-  // AM4:00 未満なら、一昨日以前の予定をキャンセル
-  let cutoffDate: string
-  if (jstHour >= 4) {
-    // 今日の日付（JST）以前の予定をキャンセル
-    cutoffDate = jst.toISOString().slice(0, 10)
-  } else {
-    // 昨日の日付（JST）以前の予定をキャンセル
-    const yesterday = new Date(jst.getTime() - 24 * 60 * 60 * 1000)
-    cutoffDate = yesterday.toISOString().slice(0, 10)
-  }
 
   await supabase
     .from('planned_visits')
     .update({ status: 'キャンセル', updated_at: new Date().toISOString() })
     .eq('status', '予定')
-    .lt('planned_date', cutoffDate)
+    .lt('planned_date', planExpirationDateJST())
 }
 
 export async function GET(request: NextRequest) {
@@ -47,13 +34,45 @@ export async function GET(request: NextRequest) {
     }
     const supabase = await createClient()
 
-    // 自動キャンセル処理
-    await autoCancelExpired()
-
     const { searchParams } = new URL(request.url)
     const customerId = searchParams.get('customer_id')
     const castId = searchParams.get('cast_id')
     const month = searchParams.get('month')
+
+    if (searchParams.get('read_only') === '1') {
+      if (customerId || !castId || !GOAL_UUID.test(castId) || !validGoalMonth(month)) {
+        return NextResponse.json({ error: 'キャストと対象月を指定してください' }, { status: 400 })
+      }
+      if (profile.role === 'cast' && castId !== profile.id) {
+        return NextResponse.json({ error: 'このキャストの来店予定は閲覧できません' }, { status: 403 })
+      }
+      const { data: cast, error: castError } = await supabase
+        .from('profiles').select('cast_name').eq('id', castId).eq('role', 'cast').maybeSingle()
+      if (castError) return NextResponse.json({ error: '担当キャストを確認できませんでした' }, { status: 500 })
+      if (!cast?.cast_name) return NextResponse.json({ error: '担当キャストが見つかりません' }, { status: 404 })
+
+      const { start, end } = goalMonthBounds(month)
+      // 既存の翌朝04:00締めを表示に適用し、一覧を開くだけでは予定を書き換えない。
+      const cutoffDate = planExpirationDateJST()
+      const result: Record<string, unknown>[] = []
+      let afterId = 0
+      for (;;) {
+        const { data, error } = await supabase.from('planned_visits')
+          .select('*, customers!inner(cast_name)')
+          .eq('customers.cast_name', cast.cast_name)
+          .gte('planned_date', start).lt('planned_date', end)
+          .gt('id', afterId).order('id').limit(200)
+        if (error) return NextResponse.json({ error: '来店予定を取得できませんでした' }, { status: 500 })
+        if (!data.length) break
+        for (const plan of data) {
+          result.push({ ...plan, customers: undefined, cast_name: cast.cast_name, status: plan.status === '予定' && plan.planned_date < cutoffDate ? 'キャンセル' : plan.status })
+        }
+        afterId = data[data.length - 1].id
+      }
+      return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } })
+    }
+
+    await autoCancelExpired()
 
     let query = supabase
       .from('planned_visits')
@@ -71,9 +90,8 @@ export async function GET(request: NextRequest) {
 
     if (castId && month) {
       // キャストの月別来店予定 — キャストの担当顧客名で絞り込み
-      const [y, m] = month.split('-').map(Number)
-      const startDate = `${y}-${String(m).padStart(2, '0')}-01`
-      const endDate = new Date(y, m, 0).toISOString().slice(0, 10) // 月末
+      if (!validGoalMonth(month)) return NextResponse.json({ error: '対象月が不正です' }, { status: 400 })
+      const { start: startDate, end: endDate } = goalMonthBounds(month)
 
       // キャストのcast_nameを取得
       const { data: castProfile } = await supabase
@@ -87,13 +105,13 @@ export async function GET(request: NextRequest) {
         query = query
           .eq('customers.cast_name', castProfile.cast_name)
           .gte('planned_date', startDate)
-          .lte('planned_date', endDate)
+          .lt('planned_date', endDate)
       } else {
         // フォールバック: cast_idで検索
         query = query
           .eq('cast_id', castId)
           .gte('planned_date', startDate)
-          .lte('planned_date', endDate)
+          .lt('planned_date', endDate)
       }
     }
 

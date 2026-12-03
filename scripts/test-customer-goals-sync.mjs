@@ -66,18 +66,20 @@ function fixture(fetcher) {
     return instance
   }
   const stub = name => { const component = () => null; component.displayName = name; return { default: component } }
+  const inactiveManagement = { plans: [], saving: false }
   function screen(props) {
     const jsx = (type, props, key) => ({ type, props: props ?? {}, key })
     const mocks = {
       react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: react.Fragment }, 'next/dynamic': { default: () => stub('CustomerDetailPanel').default },
       '@/lib/colors': load('lib/colors.ts'), '@/hooks/useCustomerGoals': hooks,
       '@/hooks/useStaffCustomerGoals': staffHooks,
+      '@/hooks/useCustomerGoalManagement': { useCustomerGoalManagement: () => inactiveManagement },
       '@/lib/starCustomerGoals': logic, '@/lib/customerGoalsPdf': { goalYen: n => `¥${n}`, goalGapLabel: () => '' },
       '@/lib/starLog': { matchesStarCheck: () => true }, '@/lib/starredCustomers': starLogic,
       '@/lib/starFollowUpDate': followUpLogic,
       '@/lib/customerVisitPattern': { CUSTOMER_SORT_OPTIONS: [] }, './StarCustomerGoals.module.css': { default: new Proxy({}, { get: (_, key) => key }) },
     }
-    for (const name of ['CustomerVisitPatternSummary', 'CustomerCardPreview', 'CustomerGoalsOverlay', 'CustomerGoalsExport', 'CustomerGoalLedgerRow', 'CustomerGoalHistory', 'CustomerMeetingHistory', 'CompactListField']) mocks['./' + name] = stub(name)
+    for (const name of ['CustomerVisitPatternSummary', 'CustomerCardPreview', 'CustomerGoalsOverlay', 'CustomerGoalsExport', 'CustomerGoalLedgerRow', 'CustomerGoalHistory', 'CustomerMeetingHistory', 'CompactListField', 'CustomerGoalManagement', 'CustomerGoalManagementExport']) mocks['./' + name] = stub(name)
     const component = load('components/StarCustomerGoals.tsx', mocks, { window }).default
     return runner(component, [props])
   }
@@ -192,13 +194,23 @@ test('実画面: 別端末の⭐️解除がgoal GETへ先に届いても残り�
   assert.equal(components(screen.output, 'CustomerGoalsExport')[0].props.report.rows.length, 1)
   f.close()
 })
-test('実編集画面: 顧客が一覧から消えても下書きsnapshotを維持し、PUT403/409後も3入力を保持', async () => {
+test('実画面: ⭐️全員表示に新画面の目標とイベント候補を反映し、目標編集は専用タブから行う', async () => {
+  const f = fixture(async () => Response.json({ ...dataFor(), eventEligibleIds: ['2'] }))
+  const screen = f.screen(propsFor())
+  await until(() => components(screen.output, 'CustomerGoalLedgerRow')[1]?.props.ready)
+  const cards = components(screen.output, 'CustomerGoalLedgerRow')
+  assert.deepEqual(cards.map(card => card.props.eventEligible), [false, true])
+  assert.deepEqual(cards.map(card => card.props.goal.target_sales), [100, 100])
+  assert.ok(cards.every(card => card.props.hideGoalEditing))
+  f.close()
+})
+test('スタッフの実編集画面: 表示内で担当が変わっても下書きsnapshotを維持し、PUT403/409後も3入力を保持', async () => {
   for (const status of [403, 409]) {
     const calls = [], f = fixture(async (url, options) => {
       calls.push([url, options])
-      return options?.method === 'PUT' ? Response.json({ error: status === 403 ? '担当が変更されています' : '⭐️が解除されています' }, { status }) : Response.json(dataFor())
+      return options?.method === 'PUT' ? Response.json({ error: status === 403 ? '担当が変更されています' : '⭐️が解除されています' }, { status }) : Response.json(staffDataFor(['1', '2']))
     })
-    const props = propsFor(), screen = f.screen(props)
+    const props = { ...propsFor(), castId: '', staff: { castLabels: new Map(), selectedIds: new Set() } }, screen = f.screen(props)
     await until(() => components(screen.output, 'CustomerGoalLedgerRow')[0]?.props.ready)
     components(screen.output, 'CustomerGoalLedgerRow')[0].props.onEdit()
     await until(() => components(screen.output, 'GoalEditor').length)
@@ -207,14 +219,15 @@ test('実編集画面: 顧客が一覧から消えても下書きsnapshotを維�
     const field = label => nodes(editor.output, node => node.props?.['aria-label'] === label)[0]
     field('目標売上（円）').props.onChange({ target: { value: '345678' } }); field('目標来店回数（回）').props.onChange({ target: { value: '7' } }); field('月別の備考').props.onChange({ target: { value: '保持する下書き' } })
     await new Promise(resolve => setTimeout(resolve, 0))
-    screen.render([{ ...props, customers: [customer(2)], revision: 1 }])
+    const reassigned = [{ ...customer(1), cast_name: 'あかり' }, customer(2)]
+    screen.render([{ ...props, customers: reassigned, revision: 1 }])
     node = components(screen.output, 'GoalEditor')[0]; editor.render([node.props])
     assert.equal(node.key, key); assert.equal(node.props.customer.id, 1); assert.equal(node.props.month, '2026-11'); assert.equal(node.props.castId, cast); assert.ok(node.props.warning)
     nodes(editor.output, node => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
     await until(() => nodes(editor.output, node => node.props?.role === 'alert').length >= 2)
     assert.equal(field('目標売上（円）').props.value, '345678'); assert.equal(field('目標来店回数（回）').props.value, '7'); assert.equal(field('月別の備考').props.value, '保持する下書き')
     assert.equal(JSON.parse(calls.find(([, options]) => options?.method === 'PUT')[1].body).expectedRevision, 3)
-    screen.render([{ ...props, customers: [customer(2)], month: '2026-12', revision: 2 }])
+    screen.render([{ ...props, customers: reassigned, month: '2026-12', revision: 2 }])
     node = components(screen.output, 'GoalEditor')[0]; assert.equal(node.key, key); assert.equal(node.props.month, '2026-11')
     f.close()
   }

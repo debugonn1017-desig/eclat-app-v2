@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
-import { captureCustomerListScroll } from '@/lib/customerListScroll'
+import { captureCustomerListScroll, fitStandaloneDialogViewport } from '@/lib/customerListScroll'
 import { C } from '@/lib/colors'
 import styles from './StarCustomerGoals.module.css'
 
@@ -11,7 +11,8 @@ export default function CustomerGoalsOverlay({ title, children, onClose, closeLa
     const restore = captureCustomerListScroll(), overflow = document.body.style.overflow
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     dialog.showModal(); restore(); document.body.style.overflow = 'hidden'
-    return () => { dialog.close(); document.body.style.overflow = overflow; if (focus?.isConnected) focus.focus({ preventScroll: true }); restore() }
+    const stopFitting = fitStandaloneDialogViewport(dialog)
+    return () => { stopFitting?.(); dialog.close(); document.body.style.overflow = overflow; if (focus?.isConnected) focus.focus({ preventScroll: true }); restore() }
   }, [])
   return <dialog ref={ref} data-customer-scroll className={`${styles.overlay} ${large ? styles.personal : ''}`}
     aria-label={title} style={{ '--goal-bg': C.bgLight, '--goal-text': C.dark, '--goal-border': C.border } as CSSProperties}

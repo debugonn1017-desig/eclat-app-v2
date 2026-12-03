@@ -23,6 +23,7 @@ function compileFixtureModule(file, dependencies = {}) {
   return exports
 }
 const fixtureGoalLogic = compileFixtureModule('lib/starCustomerGoals.ts')
+const fixtureManagement = compileFixtureModule('lib/customerGoalManagement.ts')
 const fixtureMeetingLogic = compileFixtureModule('lib/customerMeeting.ts')
 const fixtureFollowUpLogic = compileFixtureModule('lib/starFollowUpDate.ts')
 const fixtureStarLogic = compileFixtureModule('lib/starredCustomers.ts', { '@/lib/starCustomerGoals': fixtureGoalLogic, './starCustomerGoals': fixtureGoalLogic, '@/lib/starFollowUpDate': fixtureFollowUpLogic, './starFollowUpDate': fixtureFollowUpLogic })
@@ -96,7 +97,7 @@ const fixtureCasts = [
   { id: secondCastId, cast_name: 'りな', display_name: 'りな', cast_tier: 'BA', is_active: true, sort_order: 1 },
 ]
 let customers, goals, cycles, events, goalWrites, fixtureMode = 'cast', conflict = false, fail = false, failSearchPage = 0
-let searchRequests, staffGoalRequests, rosterSalesVisits, rosterExtensionSales, rosterSalesCasts
+let searchRequests, staffGoalRequests, rosterSalesVisits, rosterExtensionSales, rosterSalesCasts, plannedVisits, eventEligibleIds
 const meetingFixture = createCustomerMeetingFixture({ logic: fixtureMeetingLogic, getCustomers: () => customers })
 function reset(staff = false) {
   fixtureMode = staff ? 'staff' : 'cast'
@@ -114,6 +115,7 @@ function reset(staff = false) {
   if (staff) goals = new Map(['2026-11', '2026-12'].flatMap(month => customers.map(c => [`${month}:${c.id}`, { cast_id: c.cast_name === 'りな' ? secondCastId : castId, customer_id: Number(c.id), month: month + '-01', target_sales: (c.cast_name === 'りな' ? 500000 : 300000) + (month === '2026-12' ? 100000 : 0), target_visits: c.cast_name === 'りな' ? 5 : 3, note: `${c.cast_name}の${month === '2026-11' ? '11月' : '12月'}備考・担当別の目標`, revision: 1, updated_at: '2026-11-03T00:00:00Z' }])))
   cycles = customers.map(c => ({ id: `22222222-2222-4222-8222-${c.id.padStart(12, '0')}`, customer_id: Number(c.id), started_on: null, opened_at: '2026-10-01T00:00:00Z', ended_at: null, last_checked_on: null, last_status: '返信待ち', last_checked_by: null }))
   events = new Map(); goalWrites = []; searchRequests = []; staffGoalRequests = []; conflict = false; fail = false; failSearchPage = 0
+  plannedVisits = []; eventEligibleIds = new Set()
   meetingFixture.reset()
 }
 reset()
@@ -128,7 +130,7 @@ createServer(async (request, response) => {
   if (url.pathname === '/fixture/conflict') { conflict = true; json({ ok: true }); return }
   if (url.pathname === '/fixture/fail') { fail = !fail; json({ ok: true }); return }
   if (url.pathname === '/fixture/fail-search-page') { failSearchPage = Number(url.searchParams.get('page') || 0); json({ ok: true }); return }
-  if (url.pathname === '/fixture/state') { json({ customers, goals: [...goals.values()], cycles, events: [...events.values()], goalWrites, searchRequests, staffGoalRequests, meetingRecords: meetingFixture.records(), rosterSalesVisits, rosterExtensionSales, rosterSalesCasts }); return }
+  if (url.pathname === '/fixture/state') { json({ customers, goals: [...goals.values()], cycles, events: [...events.values()], goalWrites, searchRequests, staffGoalRequests, meetingRecords: meetingFixture.records(), rosterSalesVisits, rosterExtensionSales, rosterSalesCasts, plannedVisits }); return }
   if (url.pathname === '/fixture/roster-monthly-sales-setup') {
     const extraId = '9001', extraCastId = '44444444-4444-4444-8444-444444444444'
     if (!customers.some(customer => customer.id === extraId)) customers.push({ ...customers[0], id: extraId, customer_name: 'ゆい・⭐️なしのお客様', nickname: '', cast_name: 'ゆい', is_starred: false, lastVisit: '2026-11-02', visitRecords: [{ visit_date: '2026-11-02', is_planned: false }] })
@@ -205,7 +207,6 @@ createServer(async (request, response) => {
     if (request.method === 'PATCH') Object.assign(customer, await body())
     json(customer); return
   }
-  if (url.pathname === '/api/planned-visits') { json([]); return }
   if (url.pathname === '/api/customer-goals/history') {
     const customerId = url.searchParams.get('customerId')
     json({ customerId, items: customerId === '1' ? [{ castId: '44444444-4444-4444-8444-444444444444', castName: '以前の担当', castActive: false, month: '2026-09-01', targetSales: 200000, targetVisits: 2, note: '引き継ぎ前の月別目標・備考（架空データ）', updatedAt: '2026-09-30T12:00:00Z' }] : [] }); return
@@ -219,19 +220,61 @@ createServer(async (request, response) => {
       return [customerId, { customerId, castId: customer?.is_starred && assigned ? assigned.id : null, castName: customer?.cast_name || null, status: !customer?.is_starred ? 'unavailable' : assigned ? 'ready' : 'unassigned', goal: customer?.is_starred && assigned ? goals.get(`${month}:${customerId}`) || null : null, actual: customer?.is_starred && assigned ? actual(customer, month) : null }]
     })) }); return
   }
-  if (url.pathname === '/api/customer-goals') {
+  if (url.pathname === '/api/planned-visits' && request.method === 'GET') {
+    const month = url.searchParams.get('month'), customerId = url.searchParams.get('customer_id'), selectedCast = url.searchParams.get('cast_id')
+    json(plannedVisits.filter(plan => (!month || plan.planned_date.startsWith(month))
+      && (!customerId || String(plan.customer_id) === customerId) && (!selectedCast || plan.cast_id === selectedCast))); return
+  }
+  if (url.pathname === '/api/planned-visits' && request.method === 'POST') {
+    if (readonly) { json({ error: '閲覧のみ' }, 403); return }
+    const newPlan = { ...await body(), id: plannedVisits.length + 1, status: '予定', visit_id: null, updated_at: new Date().toISOString() }
+    plannedVisits.push(newPlan)
+    json(newPlan, 201); return
+  }
+  if (url.pathname.startsWith('/api/planned-visits/') && request.method === 'PATCH') {
+    if (readonly) { json({ error: '閲覧のみ' }, 403); return }
+    const plan = plannedVisits.find(p => String(p.id) === url.pathname.split('/').pop())
+    const { expected_updated_at, ...changes } = await body()
+    if (!plan || plan.updated_at !== expected_updated_at || plan.status !== '予定') { json({ error: '予定が更新されました' }, 409); return }
+    Object.assign(plan, changes, { updated_at: new Date().toISOString() })
+    json(plan); return
+  }
+  if (url.pathname === '/api/customer-goals/management' && request.method === 'GET') {
+    if (fail) { json({ error: '架空の通信エラー' }, 503); return }
+    const month = url.searchParams.get('month')
+    const cast = fixtureCasts.find(c => c.id === url.searchParams.get('castId'))
+    const period = fixtureManagement.customerGoalExtractionPeriod('2026-11-03')
+    const rows = customers.filter(c => c.cast_name === cast?.cast_name && fixtureManagement.customerGoalManagementCandidate(c)
+      && c.visitRecords?.some(v => !v.is_planned && v.visit_date >= period.periodStart && v.visit_date <= period.periodEnd)).map(customer => ({
+      customer, goal: goals.get(`${month}:${customer.id}`) ?? null, lastVisit: customer.lastVisit,
+      totalSales: customer.total, totalVisits: customer.count, averageSale: customer.average,
+      visits: customer.visitRecords.filter(v => !v.is_planned && v.visit_date.startsWith(month)).map((v, index) => ({
+        ...v, id: `visit-${customer.id}-${index}`, customer_id: customer.id, amount_spent: customer.id === '1' ? 120000 : 0, memo: null })),
+      eventEligible: eventEligibleIds.has(customer.id),
+    }))
+    json({ month, rows, canEdit: !readonly, ...period }); return
+  }
+  if (url.pathname === '/api/customer-goals/management' && request.method === 'PATCH') {
+    if (readonly) { json({ error: '閲覧のみ' }, 403); return }
+    const { customerId, eventEligible } = await body()
+    if (eventEligible) eventEligibleIds.add(customerId); else eventEligibleIds.delete(customerId)
+    json({ eventEligible }); return
+  }
+  if (url.pathname === '/api/customer-goals' || url.pathname === '/api/customer-goals/management') {
     if (request.method === 'GET') {
       if (fail) { json({ error: '架空の通信エラー。実績を0として扱いません。' }, 503); return }
       const month = url.searchParams.get('month'), requestedCastId = url.searchParams.get('castId')
       const cast = fixtureCasts.find(c => c.id === requestedCastId)
       const current = customers.filter(c => c.is_starred && c.cast_name === cast?.cast_name), ids = new Set(current.map(c => c.id))
-      json({ castId: requestedCastId, month, goals: [...goals.values()].filter(g => g.cast_id === requestedCastId && g.month === month + '-01' && ids.has(String(g.customer_id))), actuals: Object.fromEntries(current.map(c => [c.id, { sales: month === '2026-11' && c.id === '1' ? 120000 : 0, visits: month === '2026-11' && c.id === '1' ? 1 : 0 }])), customerIds: [...ids], canEdit: !readonly }); return
+      json({ castId: requestedCastId, month, goals: [...goals.values()].filter(g => g.cast_id === requestedCastId && g.month === month + '-01' && ids.has(String(g.customer_id))), actuals: Object.fromEntries(current.map(c => [c.id, { sales: month === '2026-11' && c.id === '1' ? 120000 : 0, visits: month === '2026-11' && c.id === '1' ? 1 : 0 }])), customerIds: [...ids], eventEligibleIds: [...eventEligibleIds].filter(id => ids.has(id)), canEdit: !readonly }); return
     }
     if (readonly) { json({ error: '閲覧のみ' }, 403); return }
     const b = await body(), key = `${b.month}:${b.customerId}`, initial = goals.get(key)
     const assigned = fixtureCasts.find(cast => cast.cast_name === customers.find(c => c.id === b.customerId)?.cast_name)
     if (!assigned || b.castId !== assigned.id) { json({ error: '担当のキャストIDが一致しません' }, 403); return }
-    if (!customers.find(c => c.id === b.customerId)?.is_starred) { json({ error: '⭐️が解除されています。入力を控えて一覧を更新してください' }, 409); return }
+    const customer = customers.find(c => c.id === b.customerId)
+    const eligible = url.pathname.endsWith('/management') ? customer && fixtureManagement.customerGoalManagementCandidate(customer) : customer?.is_starred
+    if (!eligible) { json({ error: '⭐️が解除されています。入力を控えて一覧を更新してください' }, 409); return }
     if (conflict || (initial?.revision || 0) !== b.expectedRevision) { conflict = false; json({ error: '別のスタッフが保存しました。入力を控えて最新を再取得してください。' }, 409); return }
     const goal = { cast_id: b.castId, customer_id: Number(b.customerId), month: b.month + '-01', target_sales: b.targetSales, target_visits: b.targetVisits, note: b.note, revision: (initial?.revision || 0) + 1, updated_at: new Date().toISOString() }
     goalWrites.push(b)

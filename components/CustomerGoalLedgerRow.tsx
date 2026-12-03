@@ -24,6 +24,9 @@ export type CustomerGoalLedgerRowProps = {
   busy: boolean
   canManage: boolean
   canEdit: boolean
+  hideGoalEditing?: boolean
+  eventEligible?: boolean
+  nextPlan?: string
   actionsOpen: boolean
   noReply: boolean
   confirming: boolean
@@ -71,9 +74,9 @@ export default function CustomerGoalLedgerRow(p: CustomerGoalLedgerRowProps) {
   const elapsedText = !p.lastVisitReady ? '確認中' : elapsed === null ? '—' : elapsed < 0 ? '来店予定' : elapsed === 0 ? '本日来店' : `${elapsed}日経過`
   const openName = () => { if (!gesture.consumeClick() && !p.busy) { if (selecting) p.onToggleSelected?.(); else p.onInfo() } }
   const confirmTitle = checked ? `本日確認済み${p.cycle?.last_checked_by ? ` · ${p.cycle.last_checked_by}` : ''}` : '連絡状況を確認した記録を保存'
-  return <div className={styles.rowFrame} style={colors} data-customer-swipe="true" data-customer-id={p.customer.id} data-customer-ledger="true" data-selected={selecting && p.selected ? 'true' : undefined}>
+  return <div className={styles.rowFrame} style={colors} data-customer-swipe="true" data-customer-id={p.customer.id} data-customer-ledger="true" data-event-eligible={p.eventEligible || undefined} data-selected={selecting && p.selected ? 'true' : undefined}>
     {p.canManage && <div className={styles.actions} inert={!actionsOpen || p.busy} aria-hidden={!actionsOpen}>
-      <button type="button" disabled={!p.canEdit || p.busy} onClick={p.onEdit}>目標・備考<br/>編集</button>
+      {!p.hideGoalEditing && <button type="button" disabled={!p.canEdit || p.busy} onClick={p.onEdit}>目標・備考<br/>編集</button>}
       <button type="button" disabled={p.busy} onClick={p.onRank}>ランク変更</button>
       <button type="button" disabled={p.busy} onClick={p.onRemove}>⭐️解除</button>
       <button type="button" disabled={p.busy} onClick={p.onNoReply}>{p.noReply ? '返信なし解除' : '返信なし'}</button>
@@ -99,6 +102,8 @@ export default function CustomerGoalLedgerRow(p: CustomerGoalLedgerRowProps) {
           <div className={styles.dates} data-follow-up-source={firstVisit ? 'first_visit' : p.lastVisit ? 'visit' : undefined}>
             <span className={styles.visitDate} title={p.lastVisitReady ? firstVisit ? `初来店日 ${firstVisit}・来店履歴未登録。追いかけの基準として表示しています。` : p.lastVisit || '来店未記録' : '確認中'}>{firstVisit ? '初来店日' : '最終入店'} <b>{date}</b></span>
             <span className={styles.elapsed} aria-label={elapsed !== null && elapsed > 0 ? `来店から${elapsed}日` : elapsedText}>{elapsedText}</span>
+            {p.nextPlan && <span className={styles.followUp}>予定 <b>{p.nextPlan.slice(5).replace('-', '/')}</b></span>}
+            {p.eventEligible && <span className={styles.followUp}>イベント案内可</span>}
             {firstVisit && <small className={styles.dateSource}>来店履歴未登録</small>}
           </div>
         </div>

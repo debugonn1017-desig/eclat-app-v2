@@ -62,3 +62,6 @@
   .row { padding-right:8px; padding-left:8px; }
 }
 @media(prefers-reduced-motion:reduce) { .row { transition:none; } }
+
+.rowFrame[data-event-eligible="true"] .row { background: color-mix(in srgb, var(--ledger-paper) 94%, var(--ledger-success)); }
+.followUp { color: var(--ledger-success); font-size: .92em; white-space: nowrap; }

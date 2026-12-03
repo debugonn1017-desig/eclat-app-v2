@@ -133,9 +133,9 @@ test('公開前の読取りverificationはすべてtrue/0。DDL・DMLを含ま�
   for (const result of results) for (const row of result.rows) for (const [key, value] of Object.entries(row)) assert.equal(String(value), key.endsWith('_must_be_zero') ? '0' : 'true', key)
 })
 
-function apiFixture({ role = 'cast', signedIn = true, canEdit = true, failTable = '', starred = true, conflict = false, customerRows, goalRows } = {}) {
+function apiFixture({ role = 'cast', signedIn = true, canEdit = true, failTable = '', starred = true, conflict = false, customerRows, goalRows, eventRows = [] } = {}) {
   const calls = [], goal = { cast_id: ids.cast, customer_id: 1, month, target_sales: 100, target_visits: 1, note: '', revision: 1, updated_at: '2026-11-03T00:00:00Z' }
-  const tables = { customers: customerRows ?? Array.from({ length: 1001 }, (_, i) => ({ id: i + 1, cast_name: 'りな', is_starred: starred })), customer_monthly_goals: goalRows ?? [goal] }
+  const tables = { customers: customerRows ?? Array.from({ length: 1001 }, (_, i) => ({ id: i + 1, cast_name: 'りな', is_starred: starred })), customer_monthly_goals: goalRows ?? [goal], customer_goal_event_eligibility: eventRows }
   const matches = (row, filters) => filters.every(([key, value]) => Array.isArray(value) ? value.map(String).includes(String(row[key])) : String(row[key]) === String(value))
   class StarLogError extends Error { constructor(message, status) { super(message); this.status = status } }
   const client = { from(table) {
@@ -182,13 +182,16 @@ test('通常GETは現在の⭐️担当だけ。旧担当・未⭐️・別月�
   const saved = { cast_id: ids.cast, customer_id: 1, month, target_sales: 123456, target_visits: 2, note: '残す月別メモ', revision: 4 }
   const api = apiFixture({ role: 'admin', customerRows: [
     { id: 1, cast_name: 'りな', is_starred: true }, { id: 2, cast_name: 'りな', is_starred: false }, { id: 3, cast_name: 'なみ', is_starred: true },
-  ], goalRows: [saved, { ...saved, customer_id: 2 }, { ...saved, customer_id: 3 }, { ...saved, cast_id: ids.other }, { ...saved, month: '2026-12-01' }] })
+  ], goalRows: [saved, { ...saved, customer_id: 2 }, { ...saved, customer_id: 3 }, { ...saved, cast_id: ids.other }, { ...saved, month: '2026-12-01' }],
+  eventRows: [1, 2, 3].map(customer_id => ({ customer_id, event_eligible: true })) })
   const get = async () => (await api.GET(new Request(`https://example.test/api/customer-goals?castId=${ids.cast}&month=2026-11`))).json()
   const current = await get()
   assert.deepEqual(current.customerIds, ['1']); assert.deepEqual(current.goals, [saved]); assert.deepEqual(Object.keys(current.actuals), ['1'])
+  assert.deepEqual(current.eventEligibleIds, ['1'])
   api.tables.customers[0].is_starred = false
   const before = api.calls.length, empty = await get()
   assert.deepEqual(empty.goals, []); assert.deepEqual(empty.actuals, {}); assert.deepEqual(empty.customerIds, [])
+  assert.deepEqual(empty.eventEligibleIds, [])
   assert.ok(api.calls.slice(before).every(c => c[1] !== 'customer_visits' && c[1] !== 'customer_monthly_goals'))
   assert.equal(api.tables.customer_monthly_goals.length, 5)
   api.tables.customers[0].is_starred = true

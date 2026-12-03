@@ -45,6 +45,11 @@ export async function PATCH(
       return NextResponse.json({ error: '不正なリクエスト' }, { status: 400 })
     }
 
+    const expectedUpdatedAt = body.expected_updated_at
+    if (expectedUpdatedAt !== undefined && (typeof expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(expectedUpdatedAt)))) {
+      return NextResponse.json({ error: '来店予定を取得し直してください' }, { status: 400 })
+    }
+
     const payload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     }
@@ -69,12 +74,14 @@ export async function PATCH(
       payload.visit_id = null
     }
 
-    const { data, error } = await supabase
-      .from('planned_visits')
-      .update(payload)
-      .eq('id', Number(id))
-      .select()
-      .single()
+    const update = supabase.from('planned_visits').update(payload).eq('id', Number(id))
+    const { data, error } = expectedUpdatedAt === undefined
+      ? await update.select().single()
+      : await update.eq('updated_at', expectedUpdatedAt).eq('status', '予定').select().maybeSingle()
+
+    if (!error && !data) {
+      return NextResponse.json({ error: '別の画面で来店予定が変更されました。一覧を更新してください。' }, { status: 409 })
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 })

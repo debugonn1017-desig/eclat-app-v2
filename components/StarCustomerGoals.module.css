@@ -114,3 +114,12 @@
   .controls>label.checkFilter { flex-basis:85px; }
   .controls button { padding:4px; font-size:9px; }
 }
+
+@media screen and (display-mode: standalone) {
+  .overlay:modal {
+    position:absolute;
+    inset-block:var(--dialog-top, 0px) var(--dialog-bottom, 0px);
+    max-height:min(92dvh, var(--dialog-visible-height, 100dvh));
+  }
+  .personal:modal { max-height:min(100dvh, var(--dialog-visible-height, 100dvh)); }
+}

@@ -9,6 +9,7 @@ export type CustomerGoalActual = { sales: number; visits: number }
 export type CustomerGoalData = {
   castId: string; month: string; goals: CustomerMonthlyGoal[]
   actuals: Record<string, CustomerGoalActual>; customerIds: string[]; canEdit: boolean
+  eventEligibleIds?: string[]
 }
 export type CustomerGoalInput = {
   castId: string; customerId: string; month: string; targetSales: number | null

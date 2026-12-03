@@ -1026,6 +1026,7 @@ function loadGoalsFixture(customers, canManage, capturePrint, stateOverrides = {
     'react/jsx-runtime': jsxRuntime, 'next/dynamic': { __esModule: true, default: () => () => null },
     '@/types': {}, '@/lib/colors': colors, '@/lib/starCustomerGoals': goalsLogic, '@/lib/customerGoalsPdf': pdfLogic,
     '@/hooks/useCustomerGoals': { useCustomerGoalMembership: () => false, useCustomerGoals: (castId, month) => ({ data: { castId, month, goals: customers.map(c => item(c, month).goal).filter(Boolean), actuals: Object.fromEntries(customers.map(c => [String(c.id), { sales: 120000, visits: 1 }])), customerIds: customers.map(c => String(c.id)), canEdit: canManage }, ready: true, error: '', saving: false, reload: noop, save: noop }) },
+    '@/hooks/useCustomerGoalManagement': { useCustomerGoalManagement: () => ({ plans: [], saving: false }) },
     '@/hooks/useStaffCustomerGoals': { useStaffGoalMembership: () => false, useStaffCustomerGoals: (ids, month) => ({ data: { month, customerIds: ids, canEdit: canManage, items: Object.fromEntries(customers.filter(c => ids.includes(String(c.id))).map(c => [String(c.id), item(c, month)])) }, ready: true, error: '', saving: false, reload: noop, save: noop }) },
     '@/lib/starLog': starLogLogic, '@/lib/starredCustomers': starred, '@/lib/starFollowUpDate': starFollowUpLogic, '@/lib/customerVisitPattern': patterns,
     './CustomerVisitPatternSummary': { __esModule: true, default: patternSummary }, './CustomerCardPreview': previewModule,
@@ -1033,6 +1034,8 @@ function loadGoalsFixture(customers, canManage, capturePrint, stateOverrides = {
     './CustomerGoalsExport': { __esModule: true, default: props => { capturePrint?.(props); return jsxRuntime.jsxs('div', { className: 'export_exportButtons', children: [jsxRuntime.jsx('button', { disabled: props.disabled, children: '印刷' }), jsxRuntime.jsx('button', { disabled: props.disabled, children: 'PDF保存' })] }) } },
     './StarCustomerGoals.module.css': cssModule('goals'), './CustomerGoalLedgerRow': row,
     './CustomerGoalHistory': { __esModule: true, default: () => null },
+    './CustomerGoalManagement': { __esModule: true, default: () => null },
+    './CustomerGoalManagementExport': { __esModule: true, default: () => null },
     './CustomerMeetingHistory': { __esModule: true, default: () => null },
   })
 }
@@ -1216,7 +1219,7 @@ test('本人/スタッフ個人・PC/スマホ・閲覧専用で統合一覧の�
 test('確認絞り込みと本日表示にかかわらず出力対象は現在の⭐️全員。切れたも保持', () => {
   let printProps
   const html = renderActualCastStars({ starView: 'today', capturePrint: props => { printProps = props }, logState: { ...emptyStarLogs(), ready: true, filter: 'checked' } })
-  assert.match(html, /⭐️全員表示・目標/)
+  assert.match(html, /⭐️全員表示 <b>8<\/b>/)
   assert.equal(printProps.disabled, false)
   assert.equal(printProps.report.rows.length, 8)
   assert.ok(printProps.report.rows.some(r => r.name === '切れた'))
@@ -1274,7 +1277,8 @@ test('実ワークスペースの本人/スタッフ埋込に同じ目標一覧�
   for (const pc of [true, false]) for (const starView of ['today', 'all']) {
     const staff = renderActualCastStars({ pc, starView }), cast = renderActualCastStars({ pc, starView, embedded: false })
     assert.deepEqual(ids(staff), ids(cast))
-    assert.match(staff, /本日連絡 <b>6<\/b>/); assert.match(staff, /⭐️全員表示・目標 <b>8<\/b>/)
+    assert.match(staff, /本日連絡 <b>6<\/b>/); assert.match(staff, /⭐️全員表示 <b>8<\/b>/)
+    assert.match(staff, />目標・実績管理<\/button>/); assert.match(cast, />目標・実績管理<\/button>/)
     assert.doesNotMatch(staff, /本人の下ナビ|入店から/); assert.match(cast, /本人の下ナビ/)
     assert.deepEqual(ids(staff), starView === 'today' ? ['101','102','103','107','108','109'] : ['101','102','103','104','106','107','108','109'])
     for (const label of ['県内顧客','県外顧客','県内場内','県外場内','その他・地域未設定']) assert.ok(staff.includes(label))
@@ -1299,7 +1303,7 @@ test('本指名1日前は本人/スタッフ個人のPC・スマホで表示し�
   for (const pc of [true, false]) for (const embedded of [true, false]) {
     const html = renderActualCastStars({ pc, embedded, customerFixtures })
     assert.match(html, /本日連絡 <b>4<\/b>/)
-    assert.match(html, /⭐️全員表示・目標 <b>7<\/b>/)
+    assert.match(html, /⭐️全員表示 <b>7<\/b>/)
     for (const name of ['本指名1日前の対象', '本指名3日前の対象', '本指名33日前の対象', '場内1日前の対象']) assert.ok(html.includes(`>${name}</span>`), name)
     for (const name of ['本指名2日前の対象外', '星なし本指名1日前', '切れた本指名1日前', '場内33日前の対象外']) assert.ok(!html.includes(`>${name}</span>`), name)
     assert.match(goalCategorySection(html, '県内顧客'), />本指名1日前の対象</)
@@ -1955,7 +1959,8 @@ test('個人リストの保存中はPC名簿・スマホプルダウン・入口
     assert.match(html, /class="staff_backToMenu" disabled=""/)
     for (const screen of ['today', 'cast']) {
       const ready = renderStaffFixture({ pc, screen, selectedCast: screen === 'cast' ? 'りな' : '' })
-      assert.match(ready, /<header[^>]*><button type="button" class="staff_backToMenu">← 一覧に戻る<\/button>/)
+      const label = screen === 'cast' ? '← キャスト一覧に戻る' : '← 一覧に戻る'
+      assert.match(ready, new RegExp(`<header[^>]*><button type="button" class="staff_backToMenu">${label}</button>`))
     }
     assert.match(html, /aria-label="⭐️を表示するキャスト" disabled=""/)
     assert.match(html, /data-star-cast="りな" aria-pressed="true" disabled=""/)

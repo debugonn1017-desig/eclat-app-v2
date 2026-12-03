@@ -289,7 +289,7 @@ export default function StaffStarsPage({ profile, initialScreen = 'menu' }: { pr
 
   return <div className={isPC ? undefined : styles.mobile} style={{ background: C.goalBg, minHeight: '100dvh', fontFamily: 'var(--font-app-sans)', letterSpacing: 'normal' }}>
     <PageHeader title="⭐️のお客様" showBack={false} showBell={false}
-      backAction={canRead ? <button type="button" className={styles.backToMenu} disabled={navigationBusy} onClick={showMenu}>← 一覧に戻る</button> : undefined}/>
+      backAction={canRead ? <button type="button" className={styles.backToMenu} disabled={navigationBusy} onClick={showMenu}>{screen === 'cast' ? '← キャスト一覧に戻る' : '← 一覧に戻る'}</button> : undefined}/>
     {!canRead ? <p className={styles.message}>⭐️のお客様を見るには「顧客.閲覧」の権限が必要です。</p> : <div className={styles.layout}>
       <aside className={styles.sidebar} aria-label="キャストで絞り込み" data-star-list="sidebar">
         <h2>表示するキャスト</h2>
