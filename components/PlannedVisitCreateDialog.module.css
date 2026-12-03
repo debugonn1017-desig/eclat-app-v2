@@ -247,6 +247,20 @@
   font-weight: 600;
 }
 
+.moveSummary {
+  display: grid;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid var(--goal-border);
+  border-radius: 8px;
+  background: #fff4f8;
+  overflow-wrap: anywhere;
+}
+
+.moveSummary span {
+  color: var(--text-muted, #6d5b66);
+}
+
 .confirmMessage {
   margin: 0;
 }

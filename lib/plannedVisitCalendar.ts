@@ -5,6 +5,7 @@ import type { PlannedVisit } from '@/types'
 export type PlannedVisitCalendarGroup = {
   id: string
   party_size: number | null
+  updated_at: string
   members: {
     id: number
     customer_id: string

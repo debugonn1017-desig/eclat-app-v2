@@ -118,7 +118,7 @@ export default function CalendarPage() {
   const [plannedRevision, setPlannedRevision] = useState(0)
   const [plannedVisitEditor, setPlannedVisitEditor] = useState<{ date: string; plan?: PlannedVisitCalendarItem } | null>(null)
   const [plannedVisitFeedback, setPlannedVisitFeedback] = useState<{
-    date: string; castName: string; action: '登録' | '更新' | 'キャンセル'
+    date: string; castName: string; action: '登録' | '更新' | 'キャンセル' | '移動'
   } | null>(null)
   const showPlanned = calendarView === 'planned' && me?.canViewPlannedVisits === true
   // admin/owner 用: カレンダー上で「全体 / 特定キャスト」を切り替え
@@ -600,9 +600,9 @@ export default function CalendarPage() {
     setPlannedVisitEditor(null)
     if (plannedVisitEditor?.plan) setPlannedRevision(value => value + 1)
   }
-  const handlePlannedVisitSaved = (plan: { date: string; castName: string }) => {
+  const handlePlannedVisitSaved = (plan: { date: string; castName: string; action?: '移動' }) => {
     setPlannedVisitEditor(null)
-    setPlannedVisitFeedback({ ...plan, action: plannedVisitEditor?.plan ? '更新' : '登録' })
+    setPlannedVisitFeedback({ ...plan, action: plan.action ?? (plannedVisitEditor?.plan ? '更新' : '登録') })
     setMonth(plan.date.slice(0, 7))
     setPlannedCastFilter(current => current ? plan.castName : '')
     setPlannedRevision(value => value + 1)

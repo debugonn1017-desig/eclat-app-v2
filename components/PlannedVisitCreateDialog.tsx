@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { businessDateJST } from '@/lib/dateUtils'
 import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 import CustomerGoalsOverlay from './CustomerGoalsOverlay'
+import PlannedVisitGroupMoveDialog from './PlannedVisitGroupMoveDialog'
 import PlannedVisitCustomerPicker, {
   plannedVisitCustomerName,
   type PlannedVisitCastOption,
@@ -18,7 +19,7 @@ type Props = {
   initialCastName: string
   plan?: PlannedVisitCalendarItem
   onClose: () => void
-  onSaved: (result: { date: string; castName: string }) => void
+  onSaved: (result: { date: string; castName: string; action?: '移動' }) => void
   onCancelled?: () => void
 }
 
@@ -56,11 +57,14 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
   const [busy, setBusy] = useState(false)
   const [needsRefresh, setNeedsRefresh] = useState(false)
   const [confirmingCancellation, setConfirmingCancellation] = useState(false)
+  const [movingMember, setMovingMember] = useState(false)
   const saving = useRef(false)
   const nextPersonKey = useRef(0)
   const confirmBackButton = useRef<HTMLButtonElement>(null)
   const cancelPlanButton = useRef<HTMLButtonElement>(null)
   const wasConfirming = useRef(false)
+  const moveMemberButton = useRef<HTMLButtonElement>(null)
+  const returningFromMove = useRef(false)
   const isGroup = Boolean(group || additional.length)
   const addedPeople = [...(!plan ? [primary] : []), ...additional.map(entry => entry.person)]
   const checkExisting = additional.length > 0 && addedPeople.some(person => person.customer)
@@ -90,6 +94,7 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
     ...(fields.memo !== (plan.memo?.trim() || null) ? { memo: fields.memo } : {}),
   } : {}
   const hasChanges = Object.keys(changes).length > 0
+  const hasUnsavedEdits = hasChanges || additional.length > 0
   const hasSelectedPeople = addedPeople.every(person => person.castId && person.customer)
   const existingForPerson = (person: PlannedVisitPerson) =>
     existingPlans.filter(item => item.customer_id === String(person.customer?.id))
@@ -109,6 +114,13 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
     else if (wasConfirming.current) cancelPlanButton.current?.focus()
     wasConfirming.current = confirmingCancellation
   }, [confirmingCancellation])
+
+  useEffect(() => {
+    if (!movingMember && returningFromMove.current) {
+      moveMemberButton.current?.focus({ preventScroll: true })
+      returningFromMove.current = false
+    }
+  }, [movingMember])
 
   useEffect(() => {
     if (!lookupKey) return
@@ -273,6 +285,16 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
     </dl>)
   const errorMessage = error && <p className={styles.error} role="alert">{error}</p>
 
+  if (movingMember && plan) {
+    return <PlannedVisitGroupMoveDialog destination={plan}
+      onBack={() => { returningFromMove.current = true; setMovingMember(false) }}
+      onConflict={() => {
+        setNeedsRefresh(true)
+        setError('画面を閉じて、最新の来店予定を開き直してください。')
+      }}
+      onMoved={() => onSaved({ date: plan.planned_date, castName: plan.cast_name, action: '移動' })} />
+  }
+
   if (confirmingCancellation) {
     return <CustomerGoalsOverlay title={group ? '組の来店予定のキャンセル' : '来店予定のキャンセル'} onClose={backToEditor} busy={busy}>
       <div className={styles.form}>
@@ -314,12 +336,18 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
               [...(!plan ? [primary] : []), ...additional.filter(entry => entry.key !== key).map(entry => entry.person)])}
           </fieldset>
         ))}
-        {addedPeople.length < 99 && (
-          <button type="button" className={styles.inlineAction} disabled={busy} onClick={() => {
-            const key = nextPersonKey.current++
-            setAdditional(current => [...current, { key, person: emptyPerson }])
-          }}>＋ 同じ組に追加</button>
-        )}
+        <div className={styles.pickerActions}>
+          {addedPeople.length < 99 && (
+            <button type="button" className={styles.inlineAction} disabled={busy} onClick={() => {
+              const key = nextPersonKey.current++
+              setAdditional(current => [...current, { key, person: emptyPerson }])
+            }}>＋ 同じ組に追加</button>
+          )}
+          {plan && <button type="button" ref={moveMemberButton} className={styles.inlineAction}
+            disabled={busy || needsRefresh || hasUnsavedEdits}
+            onClick={() => setMovingMember(true)}>別の組のお客様を移す</button>}
+        </div>
+        {plan && hasUnsavedEdits && <p className={styles.pickerStatus}>入力中の変更を保存するか、取り消してから移動できます。</p>}
         {currentLookup?.error && <div className={styles.pickerActions}>
           <p role="alert" className={styles.error}>{currentLookup.error}</p>
           <button type="button" className={styles.inlineAction} disabled={busy}

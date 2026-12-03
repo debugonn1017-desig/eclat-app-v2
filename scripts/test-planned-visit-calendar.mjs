@@ -77,7 +77,7 @@ function fixture({
           assert.equal(customerFields, 'customer_name,cast_name)')
           fields = [...planFields.split(','), 'customers']
           if (groupFields) {
-            assert.equal(groupFields, 'planned_visit_groups!planned_visits_group_id_fkey(id,party_size)')
+            assert.equal(groupFields, 'planned_visit_groups!planned_visits_group_id_fkey(id,party_size,updated_at)')
             fields.push('group')
           }
         }
@@ -215,7 +215,7 @@ test('owner pages through more than 200 plans and applies the JST 04:00 cutover'
 })
 
 test('calendar group includes active members across pages and preserves each cast assignment', async () => {
-  const group = { id: '7cef0025-ecc1-4309-8c2e-aebc29208030', party_size: 4 }
+  const group = { id: '7cef0025-ecc1-4309-8c2e-aebc29208030', party_size: 4, updated_at: initialVersion }
   const rows = Array.from({ length: 202 }, (_, index) => plan(index + 1))
   Object.assign(rows[0], { group_id: group.id, group })
   Object.assign(rows[200], {
@@ -228,6 +228,7 @@ test('calendar group includes active members across pages and preserves each cas
   assert.equal(data.length, 201)
   assert.deepEqual(data[200].group, data[0].group)
   assert.equal(data[0].group.party_size, 4)
+  assert.equal(data[0].group.updated_at, initialVersion)
   assert.deepEqual(data[0].group.members.map(({ id, cast_name }) => [id, cast_name]), [[1, '担当A'], [201, '担当B']])
   assert.equal(data[1].group, undefined)
 })
