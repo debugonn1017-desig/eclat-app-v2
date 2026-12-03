@@ -54,7 +54,7 @@ async function assertEligibleCustomer({ client, cast }: ManagementSession, custo
   if (error) throw error
   if (!customer) throw new StarLogError('担当が変更されたか、お客様を編集できません', 403)
   if (!customerGoalManagementCandidate(customer)) throw new StarLogError('表示対象から外れています。一覧を更新してください', 409)
-  if (customer.is_starred === true) return
+  if (customer.nomination_status === '本指名' && customer.is_starred === true) return
   const { data: recent, error: recentError } = await client.rpc('customer_goal_management_has_recent_visit', { p_customer_id: customerId })
   if (recentError) throw recentError
   if (!recent) throw new StarLogError('抽出期間内の来店がありません。一覧を更新してください', 409)

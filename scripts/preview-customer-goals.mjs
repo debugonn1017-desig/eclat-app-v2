@@ -26,7 +26,8 @@ const fixtureGoalLogic = compileFixtureModule('lib/starCustomerGoals.ts')
 const fixtureManagement = compileFixtureModule('lib/customerGoalManagement.ts')
 const managementPeriod = fixtureManagement.customerGoalExtractionPeriod('2026-11-03')
 const managementEligible = customer => customer && fixtureManagement.customerGoalManagementCandidate(customer)
-  && (customer.is_starred || customer.visitRecords.some(visit => visit.is_planned !== true
+  && ((customer.nomination_status === '本指名' && customer.is_starred)
+    || customer.visitRecords.some(visit => visit.is_planned !== true
     && visit.visit_date >= managementPeriod.periodStart && visit.visit_date <= managementPeriod.periodEnd))
 const fixtureMeetingLogic = compileFixtureModule('lib/customerMeeting.ts')
 const fixtureFollowUpLogic = compileFixtureModule('lib/starFollowUpDate.ts')

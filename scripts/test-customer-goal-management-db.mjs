@@ -73,8 +73,9 @@ before(async () => {
       (12,'りな','場内',true,' 未設定 ','B'),
       (13,'りな','本指名',true,null,'B'),
       (14,'りな','場内',true,'東京都','B'),
-      (15,'なみ','場内',true,'福岡県','B'),
-      (16,'りな','本指名',true,'福岡県','切れた');
+      (15,'なみ','本指名',true,'福岡県','B'),
+      (16,'りな','本指名',true,'福岡県','切れた'),
+      (17,'りな','本指名',true,'福岡県','B');
     with dates as (
       select timezone('Asia/Tokyo', now())::date today,
         (date_trunc('month', timezone('Asia/Tokyo', now())) - interval '2 months')::date start
@@ -90,8 +91,9 @@ before(async () => {
     union all select 10,today,2000,true from dates
     union all select 11,today+1,2000,false from dates
     union all select 13,start-1,7000,null from dates
-    union all select 14,today,6000,true from dates
-    union all select 14,today+1,8000,false from dates;
+    union all select 14,start-1,4000,false from dates
+    union all select n,today,6000,true from dates, unnest(array[14,17]) n
+    union all select n,today+1,8000,false from dates, unnest(array[14,17]) n;
   `)
   today = (await db.query("select timezone('Asia/Tokyo',now())::date::text today")).rows[0].today
   olderVisitDate = (await db.query('select visit_date::text from customer_visits where customer_id=13')).rows[0].visit_date
@@ -146,7 +148,7 @@ test('the extraction period starts two calendar months before today, including a
   assert.deepEqual(customerGoalExtractionPeriod('2027-01-01'), { periodStart: '2026-11-01', periodEnd: '2027-01-01' })
 })
 
-test('three calendar months govern eligibility for non-starred customers and cumulative totals include all actual history', async () => {
+test('three calendar months govern eligibility for non-starred honshimei and starred banai, with all actual history in the totals', async () => {
   const rows = await metrics('cast')
   assert.deepEqual(rows.map(row => row.customer_id), [1,2,3])
   assert.deepEqual(rows[0], { customer_id: 1, last_visit: today, total_sales: 1117000, total_visits: 1102 })
@@ -158,13 +160,13 @@ test('three calendar months govern eligibility for non-starred customers and cum
   await assert.rejects(as(null, 'select public.customer_goal_management_metrics(array[1]::bigint[])', [], 'anon'), rlsError)
 })
 
-test('eligible starred customers appear with older or no actual visits and preserve cast and staff scopes', async () => {
-  const customerIds = [4, 6, 8, 12, 13, 14, 15, 16]
+test('starred honshimei appear with older or no actual visits and preserve cast and staff scopes', async () => {
+  const customerIds = [4, 6, 8, 12, 13, 14, 15, 16, 17]
   const older = { customer_id: 13, last_visit: olderVisitDate, total_sales: 7000, total_visits: 1 }
   const noActuals = customer_id => ({ customer_id, last_visit: null, total_sales: 0, total_visits: 0 })
-  assert.deepEqual(await metrics('cast', customerIds), [older, noActuals(14)])
+  assert.deepEqual(await metrics('cast', customerIds), [older, noActuals(17)])
   assert.deepEqual(await metrics('other', customerIds), [noActuals(15)])
-  assert.deepEqual(await metrics('viewer', customerIds), [older, noActuals(14), noActuals(15)])
+  assert.deepEqual(await metrics('viewer', customerIds), [older, noActuals(15), noActuals(17)])
   assert.deepEqual(await metrics('unpermitted', customerIds), [])
   assert.deepEqual(await metrics('inactive', customerIds), [])
   assert.deepEqual(await metrics(null, customerIds), [])
@@ -187,10 +189,10 @@ test('non-starred honshimei goals save only within the assigned rolling cohort',
   assert.equal((await as('cast', 'select note from customer_monthly_goals where customer_id=2'))[0].note, '既存の目標')
 })
 
-test('eligible starred customers can save goals even without an actual visit', async () => {
+test('starred honshimei can save goals even without an actual visit', async () => {
   const insert = (user, customer) => as(user, `insert into customer_monthly_goals(cast_id,month,customer_id,target_sales)
     values($1,$2,$3,50000) returning customer_id,target_sales`, [ids.cast, firstOfMonth(), customer])
-  assert.deepEqual(await insert('cast', 14), [{ customer_id: 14, target_sales: 50000 }])
+  assert.deepEqual(await insert('cast', 17), [{ customer_id: 17, target_sales: 50000 }])
   await assert.rejects(insert('viewer', 13), rlsError)
   assert.deepEqual(await insert('editor', 13), [{ customer_id: 13, target_sales: 50000 }])
 })

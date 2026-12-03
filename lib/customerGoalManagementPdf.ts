@@ -103,7 +103,7 @@ export function makeCustomerGoalManagementReport(source: CustomerGoalManagementR
     }
   }
   return {
-    meta: `担当 ${source.castName}　｜　対象月 ${source.month.replace('-', '年')}月　｜　抽出期間 ${date(source.periodStart)}〜${date(source.periodEnd)}（★付きは期間外も表示）　｜　${source.rows.length}名`,
+    meta: `担当 ${source.castName}　｜　対象月 ${source.month.replace('-', '年')}月　｜　抽出期間 ${date(source.periodStart)}〜${date(source.periodEnd)}（★付きの本指名は期間外も表示）　｜　${source.rows.length}名`,
     groups: categories.flatMap(title => counts[title] ? [{ title, count: counts[title], rows: groupRows[title] }] : []),
   }
 }

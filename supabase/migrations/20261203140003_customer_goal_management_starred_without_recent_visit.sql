@@ -1,6 +1,6 @@
 begin;
 
--- Starred customers in the existing categories may appear before their first actual visit.
+-- Starred honshimei customers may appear before their first actual visit.
 create or replace function public.customer_goal_management_metrics(p_ids bigint[])
 returns table(customer_id bigint, last_visit date, total_sales bigint, total_visits bigint)
 language sql stable security invoker set search_path = '' as $$
@@ -13,7 +13,7 @@ language sql stable security invoker set search_path = '' as $$
         c.nomination_status = '本指名'
         or (c.nomination_status = '場内' and c.is_starred and btrim(c.region::text) not in ('', '未設定'))
       )
-      and case when c.is_starred then public.star_log_access(c.id, false)
+      and case when c.nomination_status = '本指名' and c.is_starred then public.star_log_access(c.id, false)
                else public.customer_goal_management_has_recent_visit(c.id)
            end
   )

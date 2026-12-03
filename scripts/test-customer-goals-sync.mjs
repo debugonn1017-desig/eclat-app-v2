@@ -159,10 +159,11 @@ function managementFixture(record, recent) {
   return { route, writes, checked }
 }
 
-test('管理APIは⭐️付きの来店実績がなくても目標とイベント候補を保存し、対象外や担当外は拒否する', async () => {
+test('管理APIは⭐️付きの本指名のみ期間内の実来店なしで保存でき、切れたお客様や担当外は拒否する', async () => {
   for (const { row, recent = false, status, checks = [] } of [
     { row: customer(1), status: 200 },
-    { row: { ...customer(1), nomination_status: '場内', region: '東京都' }, status: 200 },
+    { row: { ...customer(1), nomination_status: '場内', region: '東京都' }, status: 409, checks: [1, 1] },
+    { row: { ...customer(1), nomination_status: '場内', region: '東京都' }, recent: true, status: 200, checks: [1, 1] },
     { row: { ...customer(1), is_starred: false }, status: 409, checks: [1, 1] },
     { row: { ...customer(1), is_starred: false }, recent: true, status: 200, checks: [1, 1] },
     { row: { ...customer(1), nomination_status: '場内', region: '未設定' }, status: 409 },
@@ -182,7 +183,7 @@ test('管理APIは⭐️付きの来店実績がなくても目標とイベン�
   }
 })
 
-test('管理APIは実来店のない⭐️顧客を表示し、既存クライアントに空文字の最終来店日を返す', async () => {
+test('管理APIは実来店のない⭐️付きの本指名を表示し、既存クライアントに空文字の最終来店日を返す', async () => {
   const record = customer(1), f = managementFixture(record, false)
   const response = await f.route.GET(new Request(
     'https://example.test/api/customer-goals/management?' + new URLSearchParams({ castId: cast, month: '2026-11' }),
