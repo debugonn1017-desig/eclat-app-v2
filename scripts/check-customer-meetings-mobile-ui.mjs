@@ -39,11 +39,14 @@ try {
     }
     await page.screenshot({ path: out + `/meeting-${width}.png`, fullPage: false })
     await edit.scrollIntoViewIfNeeded()
+    // Keep the sticky edit button clear of the bottom navigation before setting its horizontal position.
+    await edit.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - innerHeight / 2))
     await scroll.evaluate(element => { element.scrollLeft = element.scrollWidth })
     assert.ok(await scroll.evaluate(element => element.scrollLeft > 1000))
     const left = await scroll.evaluate(element => element.scrollLeft)
     const before = await stateOf(page)
     await edit.click()
+    assert.equal(await scroll.evaluate(element => element.scrollLeft), left)
     const editor = page.getByRole('dialog', { name: /あかり・お客様3 ／ 2026\/11\/02/ })
     await editor.getByLabel('次回につながる情報').fill(`${width}pxから会議編集`)
     await editor.getByRole('checkbox', { name: 'リピート', exact: true }).check()
@@ -82,7 +85,11 @@ try {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'standalone', { get: () => true })
     const original = window.matchMedia.bind(window)
-    window.matchMedia = query => query === '(display-mode: standalone)' ? Object.assign(original(query), { matches: true }) : original(query)
+    window.matchMedia = query => {
+      const result = original(query)
+      if (query === '(display-mode: standalone)') Object.defineProperty(result, 'matches', { value: true })
+      return result
+    }
   })
   await page.request.get(origin + '/fixture/reset?staff=1')
   await page.request.get(origin + '/fixture/meeting-setup')
@@ -122,7 +129,7 @@ try {
   await editor.waitFor({ state: 'hidden' })
   assert.equal((await stateOf(page)).meetingRecords.filter(record => record.visit_id === '302').at(-1).values.repeat, false)
   await page.screenshot({ path: out + '/normal-log-standalone.png', fullPage: false })
-  await log.getByRole('button', { name: '一覧に戻る', exact: true }).click()
+  await log.getByRole('button', { name: '⭐️記録を閉じる', exact: true }).click()
   await log.waitFor({ state: 'hidden' })
   assert.equal(await category.evaluate(element => element.open), true)
   assert.deepEqual(await page.evaluate(() => ({ x: scrollX, y: scrollY })), position)
