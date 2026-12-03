@@ -42,6 +42,6 @@ export function customerGoalManagementCandidate(customer: Pick<Customer, 'custom
 
 export function customerGoalExtractionPeriod(today: string) {
   const [year, month] = today.split('-').map(Number)
-  const periodStart = new Date(Date.UTC(year, month - 4, 1)).toISOString().slice(0, 10)
+  const periodStart = new Date(Date.UTC(year, month - 3, 1)).toISOString().slice(0, 10)
   return { periodStart, periodEnd: today }
 }

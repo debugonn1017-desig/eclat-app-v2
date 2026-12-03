@@ -3,6 +3,12 @@ import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import ts from 'typescript'
+
+const { outputText } = ts.transpileModule(readFileSync(new URL('../lib/customerGoalManagement.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+})
+const { customerGoalExtractionPeriod } = await import(`data:text/javascript,${encodeURIComponent(outputText)}`)
 
 const ids = {
   cast: '11111111-1111-4111-8111-111111111111',
@@ -67,7 +73,7 @@ before(async () => {
       (12,'りな','場内',true,' 未設定 ','B');
     with dates as (
       select timezone('Asia/Tokyo', now())::date today,
-        (date_trunc('month', timezone('Asia/Tokyo', now())) - interval '3 months')::date start
+        (date_trunc('month', timezone('Asia/Tokyo', now())) - interval '2 months')::date start
     )
     insert into customer_visits(customer_id,visit_date,amount_spent,is_planned)
     select 1,start,12000,false from dates
@@ -82,8 +88,12 @@ before(async () => {
   `)
   today = (await db.query("select timezone('Asia/Tokyo',now())::date::text today")).rows[0].today
   await as('cast', 'insert into customer_monthly_goals(cast_id,month,customer_id,note) values($1,$2,2,$3)', [ids.cast, firstOfMonth(), '既存の目標'])
-  originalData = await snapshot()
+  const beforeManagement = await snapshot()
   await db.exec(migration('20261203090204_customer_goal_management.sql'))
+  assert.deepEqual(await snapshot(), beforeManagement)
+  await as('cast', 'insert into customer_monthly_goals(cast_id,month,customer_id,note) values($1,$2,4,$3)', [ids.cast, firstOfMonth(), '抽出期間外になるお客様の目標'])
+  originalData = await snapshot()
+  await db.exec(migration('20261203131054_customer_goal_management_three_months.sql'))
 })
 after(async () => { await db?.close() })
 
@@ -118,9 +128,16 @@ const rlsError = error => error.code === '42501'
 
 test('migration retains the original customers, visits and monthly goals', async () => {
   assert.deepEqual(await snapshot(), originalData)
+  assert.deepEqual(await as('cast', 'select note from customer_monthly_goals where customer_id=4'), [{ note: '抽出期間外になるお客様の目標' }])
+  assert.deepEqual(await as('cast', 'update customer_monthly_goals set target_visits=4 where customer_id=4 returning target_visits'), [])
 })
 
-test('four calendar months govern eligibility and the cumulative totals include all actual history', async () => {
+test('the extraction period starts two calendar months before today, including across a year boundary', () => {
+  assert.deepEqual(customerGoalExtractionPeriod('2026-12-03'), { periodStart: '2026-10-01', periodEnd: '2026-12-03' })
+  assert.deepEqual(customerGoalExtractionPeriod('2027-01-01'), { periodStart: '2026-11-01', periodEnd: '2027-01-01' })
+})
+
+test('three calendar months govern eligibility and the cumulative totals include all actual history', async () => {
   const rows = await metrics('cast')
   assert.deepEqual(rows.map(row => row.customer_id), [1,2,3])
   assert.deepEqual(rows[0], { customer_id: 1, last_visit: today, total_sales: 1117000, total_visits: 1102 })
