@@ -1,5 +1,5 @@
 import { encodeImagePdf, goalReportNoteParts, goalYen } from '@/lib/customerGoalsPdf'
-import { compareCustomerGoalManagementRows, customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow } from '@/lib/customerGoalManagement'
+import { compareCustomerGoalManagementRows, customerGoalManagementRegion, customerGoalManagementTargets, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow } from '@/lib/customerGoalManagement'
 import type { PlannedVisit } from '@/types'
 
 export type CustomerGoalManagementReportSource = {
@@ -8,6 +8,7 @@ export type CustomerGoalManagementReportSource = {
   periodStart: string
   periodEnd: string
   rows: readonly CustomerGoalManagementRow[]
+  defaultTargetSales?: number | null
   plannedVisits: readonly PlannedVisit[]
 }
 
@@ -71,7 +72,7 @@ export function makeCustomerGoalManagementReport(source: CustomerGoalManagementR
       a.visit_date.localeCompare(b.visit_date) || (a.visit_time || '').localeCompare(b.visit_time || '') || String(a.id).localeCompare(String(b.id)))
     const plans = plansByCustomer.get(id) ?? []
     const sales = actuals.reduce((sum, visit) => sum + (Number(visit.amount_spent) || 0), 0)
-    const targetSales = row.goal?.target_sales, targetVisits = row.goal?.target_visits
+    const { target_sales: targetSales, target_visits: targetVisits } = customerGoalManagementTargets(row.goal, source.defaultTargetSales)
     const slots = Array.from({ length: 5 }, (_, index) => {
       const actual = actuals[index]
       if (actual) return center([shortDate(actual.visit_date), goalYen(Number(actual.amount_spent) || 0)])

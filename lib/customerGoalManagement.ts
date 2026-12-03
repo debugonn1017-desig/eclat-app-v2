@@ -21,9 +21,14 @@ export type CustomerGoalManagementRow = {
 export type CustomerGoalManagementData = {
   rows: CustomerGoalManagementRow[]
   canEdit: boolean
+  defaultTargetSales?: number | null
   month: string
   periodStart: string
   periodEnd: string
+}
+
+export function customerGoalManagementTargets(goal: CustomerMonthlyGoal | null, defaultTargetSales: number | null = null) {
+  return goal ?? { target_sales: defaultTargetSales, target_visits: 1 }
 }
 
 export const GOAL_MANAGEMENT_REGIONS = ['福岡県内', '県外', '未設定'] as const

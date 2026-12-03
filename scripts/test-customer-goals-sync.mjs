@@ -107,14 +107,14 @@ const propsFor = () => ({ castId: cast, castName: 'りな', month: '2026-11', se
   sortKey: 'lastVisitNewest', onSort() {}, view: 'all', onView() {}, noReply: new Set(), onRefresh() {}, onBusyChange() {},
 })
 
-function managementFixture(record, recent) {
-  const writes = [], checked = []
+function managementFixture(record, recent, { targets = [], savedGoals = [], targetError = null } = {}) {
+  const writes = [], checked = [], targetReads = []
   const client = {
     from(table) {
       const filters = {}
-      let written
+      let written, selected
       return {
-        select() { return this },
+        select(columns) { selected = columns; return this },
         eq(column, value) { filters[column] = value; return this },
         in() { return this },
         order() { return this },
@@ -123,12 +123,22 @@ function managementFixture(record, recent) {
         lte() { return this },
         or() { return this },
         async range() { return { data: table === 'customers' ? [record] : [] } },
-        then(resolve, reject) { return Promise.resolve({ data: [] }).then(resolve, reject) },
+        then(resolve, reject) {
+          const data = table === 'customer_monthly_goals'
+            ? savedGoals.filter(row => row.cast_id === filters.cast_id && row.month === filters.month)
+            : []
+          return Promise.resolve({ data }).then(resolve, reject)
+        },
         insert(fields) { written = fields; return this },
         update(fields) { written = fields; return this },
         async maybeSingle() {
           if (table === 'profiles') return { data: { id: cast, cast_name: 'りな', role: 'cast', is_active: true } }
           if (table === 'customers') return { data: record?.id === filters.id && record.cast_name === filters.cast_name ? record : null }
+          if (table === 'cast_targets') {
+            targetReads.push({ selected, ...filters })
+            const data = targets.find(row => row.cast_id === filters.cast_id && row.month === filters.month) ?? null
+            return { data, error: targetError }
+          }
           assert.ok(written)
           if (table === 'customer_monthly_goals') assert.equal(written.customer_id, record.id)
           if (table === 'customer_goal_event_eligibility') assert.equal(filters.customer_id, record.id)
@@ -156,7 +166,11 @@ function managementFixture(record, recent) {
     '@/lib/customerGoalManagement': load('lib/customerGoalManagement.ts'),
     '@/lib/dateUtils': { todayJST: () => '2026-11-04' }, '@/lib/supabaseHelpers': load('lib/supabaseHelpers.ts'),
   })
-  return { route, writes, checked }
+  return { route, writes, checked, targetReads }
+}
+
+function managementRequest({ castId = cast, month = '2026-11' } = {}) {
+  return new Request('https://example.test/api/customer-goals/management?' + new URLSearchParams({ castId, month }))
 }
 
 test('管理APIは⭐️付きの本指名のみ期間内の実来店なしで保存でき、切れたお客様や担当外は拒否する', async () => {
@@ -185,14 +199,57 @@ test('管理APIは⭐️付きの本指名のみ期間内の実来店なしで�
 
 test('管理APIは実来店のない⭐️付きの本指名を表示し、既存クライアントに空文字の最終来店日を返す', async () => {
   const record = customer(1), f = managementFixture(record, false)
-  const response = await f.route.GET(new Request(
-    'https://example.test/api/customer-goals/management?' + new URLSearchParams({ castId: cast, month: '2026-11' }),
-  ))
+  const response = await f.route.GET(managementRequest())
   assert.equal(response.status, 200)
   assert.deepEqual((await response.json()).rows, [{
     customer: { ...record, id: '1' }, goal: null, lastVisit: '', totalSales: 0, totalVisits: 0,
     averageSale: 0, visits: [], eventEligible: false,
   }])
+})
+
+test('管理APIは選択キャストの対象月の設定単価を初期値として返し、登録済み目標を上書きしない', async () => {
+  const saved = { ...goal(), target_sales: 0, target_visits: 0 }
+  const f = managementFixture(customer(1), false, {
+    savedGoals: [saved],
+    targets: [
+      { cast_id: otherCast, month: '2026-11', target_avg_spend: 500 },
+      { cast_id: cast, month: null, target_avg_spend: 600 },
+      { cast_id: cast, month: '2026-11', target_avg_spend: '32500.50' },
+      { cast_id: cast, month: '2026-12', target_avg_spend: 42000 },
+    ],
+  })
+  const november = await f.route.GET(managementRequest())
+  assert.equal(november.status, 200)
+  const novemberData = await november.json()
+  assert.equal(novemberData.defaultTargetSales, 32501)
+  assert.deepEqual(novemberData.rows[0].goal, saved)
+  const december = await f.route.GET(managementRequest({ month: '2026-12' }))
+  assert.equal(december.status, 200)
+  const decemberData = await december.json()
+  assert.equal(decemberData.defaultTargetSales, 42000)
+  assert.equal(decemberData.rows[0].goal, null)
+  assert.deepEqual(f.targetReads, [
+    { selected: 'target_avg_spend', cast_id: cast, month: '2026-11' },
+    { selected: 'target_avg_spend', cast_id: cast, month: '2026-12' },
+  ])
+  assert.deepEqual(f.writes, [])
+  assert.equal((await f.route.GET(managementRequest({ castId: otherCast }))).status, 403)
+  assert.equal(f.targetReads.length, 2)
+})
+
+test('管理APIは使える設定単価がなければ初期売上を未設定にし、取得失敗はエラーとして返す', async () => {
+  for (const price of [undefined, null, 0, 0.4, -1, 'NaN', 100_000_000]) {
+    const f = managementFixture(customer(1), false, {
+      targets: price === undefined ? [] : [{ cast_id: cast, month: '2026-11', target_avg_spend: price }],
+    })
+    const response = await f.route.GET(managementRequest())
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).defaultTargetSales, null)
+    assert.deepEqual(f.writes, [])
+  }
+  const failure = managementFixture(customer(1), false, { targetError: { code: '08006' } })
+  assert.equal((await failure.route.GET(managementRequest())).status, 503)
+  assert.deepEqual(failure.writes, [])
 })
 
 test('キャスト別は目標・実績管理で全地域を展開。開閉はキャスト内で保持し、再入場時に初期化する', async () => {

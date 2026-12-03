@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Customer, PlannedVisit } from '@/types'
-import { compareCustomerGoalManagementRows, customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
+import { compareCustomerGoalManagementRows, customerGoalManagementRegion, customerGoalManagementTargets, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
 import { goalDifference, validGoalMonth, type CustomerGoalInput } from '@/lib/starCustomerGoals'
 import { getMonthEndDateJST, todayJST } from '@/lib/dateUtils'
 import { useCustomerCardGesture } from '@/hooks/useCustomerCardGesture'
@@ -26,6 +26,7 @@ export type CustomerGoalManagementProps = {
   setMonth: (month: string) => void
   today?: string | null
   rows: readonly CustomerGoalManagementRow[]
+  defaultTargetSales?: number | null
   periodStart?: string
   periodEnd?: string
   closedRegions: ReadonlySet<GoalManagementRegion>
@@ -78,6 +79,7 @@ type RowControls = {
   mayEdit: boolean
   mayEditPlans: boolean
   mayAddPlan: boolean
+  targets: ReturnType<typeof customerGoalManagementTargets>
   onOpen: (kind: PopupKind, row: CustomerGoalManagementRow, item?: {visit?: GoalManagementVisit; plan?: PlannedVisit}) => void
   onInfo: () => void
   eventChecked: boolean
@@ -130,10 +132,10 @@ function MobileCard({ row, plans, controls }: { row: CustomerGoalManagementRow; 
     <CustomerHeading row={row} controls={controls} mobile />
     <div className={styles.metrics}>
       {([
-        ['売上', row.goal?.target_sales, actualSales(row), yen],
-        ['来店', row.goal?.target_visits, row.visits.length, visitsLabel],
+        ['売上', controls.targets.target_sales, actualSales(row), yen],
+        ['来店', controls.targets.target_visits, row.visits.length, visitsLabel],
       ] as const).map(([label, target, actual, format]) => <div key={label}>
-        <span className={styles.muted}>{label}目標 / 実績</span>
+        <span className={styles.muted}>{label}目標{!row.goal && label === '売上' ? '（初期値）' : ''} / 実績</span>
         <p><b>{target == null ? '未設定' : format(target)}</b><span className={styles.muted}> / {format(actual)}</span></p>
         {target != null && <span className={styles.muted}>{actual < target && 'あと '}<Gap target={target} actual={actual} format={format}/></span>}
       </div>)}
@@ -150,7 +152,8 @@ function MobileCard({ row, plans, controls }: { row: CustomerGoalManagementRow; 
 function SheetRow({ row, plans, controls }: {row: CustomerGoalManagementRow; plans: readonly PlannedVisit[]; controls: RowControls}) {
   const name = nameOf(row.customer)
   const occupiedSlots = row.visits.length + plans.length
-  const targetVisits = row.goal?.target_visits ?? 0
+  const { target_sales: targetSales, target_visits: goalVisits } = controls.targets
+  const targetVisits = goalVisits ?? 0
   const showMoreSlots = Math.max(targetVisits, occupiedSlots) > slotIndexes.length
     || (controls.mayAddPlan && occupiedSlots === slotIndexes.length)
   return <tr className={styles.sheetRow} data-customer-id={row.customer.id} data-event-eligible={controls.eventChecked}>
@@ -159,12 +162,12 @@ function SheetRow({ row, plans, controls }: {row: CustomerGoalManagementRow; pla
     <td>{shortDate(row.lastVisit)}</td>
     <td className={styles.right}>{yen(row.totalSales)}</td>
     <td className={styles.right}>{yen(row.averageSale)}</td>
-    <td className={styles.right}><button type="button" className={styles.cellButton} disabled={controls.disabled} aria-label={`${name}の目標売上・予定`} onClick={() => controls.onOpen('manage', row)}><b>{row.goal?.target_sales == null ? '未設定' : yen(row.goal.target_sales)}</b></button></td>
-    <td><button type="button" className={styles.cellButton} disabled={controls.disabled} aria-label={`${name}の目標回数・予定`} onClick={() => controls.onOpen('manage', row)}><b>{row.goal?.target_visits == null ? '—' : visitsLabel(row.goal.target_visits)}</b></button></td>
+    <td className={styles.right}><button type="button" className={styles.cellButton} disabled={controls.disabled} aria-label={`${name}の目標売上・予定`} onClick={() => controls.onOpen('manage', row)}><b>{targetSales == null ? '未設定' : yen(targetSales)}</b>{!row.goal && <span className={styles.slotSub}>初期値</span>}</button></td>
+    <td><button type="button" className={styles.cellButton} disabled={controls.disabled} aria-label={`${name}の目標回数・予定`} onClick={() => controls.onOpen('manage', row)}><b>{goalVisits == null ? '—' : visitsLabel(goalVisits)}</b></button></td>
     <td className={styles.right}><button type="button" className={styles.cellButton} disabled={controls.disabled} aria-label={`${name}の売上実績`} onClick={() => controls.onOpen('actual', row)}>{yen(actualSales(row))}</button></td>
     <td><button type="button" className={styles.cellButton} disabled={controls.disabled} aria-label={`${name}の来店実績`} onClick={() => controls.onOpen('actual', row)}>{visitsLabel(row.visits.length)}</button></td>
-    <td className={styles.right}><Gap target={row.goal?.target_sales} actual={actualSales(row)} format={yen}/></td>
-    <td><Gap target={row.goal?.target_visits} actual={row.visits.length} format={visitsLabel}/></td>
+    <td className={styles.right}><Gap target={targetSales} actual={actualSales(row)} format={yen}/></td>
+    <td><Gap target={goalVisits} actual={row.visits.length} format={visitsLabel}/></td>
     <td className={styles.gutter} aria-hidden="true"/>
     {slotIndexes.map(index => {
       const visit = row.visits[index]
@@ -319,6 +322,7 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
     const draft = eventDraft?.id === String(row.customer.id) ? eventDraft : null
     return {
       disabled, mayEdit, mayEditPlans, mayAddPlan,
+      targets: customerGoalManagementTargets(row.goal, p.defaultTargetSales),
       onOpen: open, onInfo: () => p.onInfo(row.customer),
       eventChecked: draft?.value ?? row.eventEligible, eventPending: !!eventDraft,
       onEvent: checked => { void updateEvent(row, checked) },
@@ -396,7 +400,7 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
     </div>)}
     {popup?.kind === 'manage' && activeRow && <GoalAndPlansEditor key={`${p.castId}:${p.month}:${activeRow.customer.id}`}
       row={activeRow} plans={planByCustomer.get(String(activeRow.customer.id)) ?? emptyPlans} month={p.month} castId={p.castId}
-      canEdit={mayEdit} plansError={p.plansError} onSaveGoal={p.onSaveGoal} {...inputs} onClose={() => setPopup(null)}/>}
+      canEdit={mayEdit} defaultTargetSales={p.defaultTargetSales} plansError={p.plansError} onSaveGoal={p.onSaveGoal} {...inputs} onClose={() => setPopup(null)}/>}
     {popup?.kind === 'plan' && activeRow && <PlanEditor row={activeRow} plan={popup.plan} {...inputs} onClose={() => setPopup(null)}/>}
     {popup?.kind === 'actual' && activeRow && <VisitDetails row={activeRow} visit={popup.visit} onClose={() => setPopup(null)}/>}
     {popup?.kind === 'actions' && activeRow && <CustomerGoalsOverlay title={`${actionName} · 操作`} onClose={() => setPopup(null)} busy={saving}><div className={styles.menuActions}>

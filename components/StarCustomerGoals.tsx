@@ -253,7 +253,7 @@ export default function StarCustomerGoals(p: Props) {
   {showManagement && <div data-block-tab-swipe="true">
     <CustomerGoalManagement
       castId={p.castId} castName={p.castName} month={p.month} setMonth={p.setMonth} today={management.data?.periodEnd}
-      rows={managementRows} periodStart={management.data?.periodStart} periodEnd={management.data?.periodEnd}
+      rows={managementRows} defaultTargetSales={management.data?.defaultTargetSales} periodStart={management.data?.periodStart} periodEnd={management.data?.periodEnd}
       closedRegions={closedManagementRegions} onToggleRegion={toggleManagementRegion}
       canEdit={p.canManage && !!management.data?.canEdit && !management.error && !management.loading} canManage={p.canManage && !management.error}
       busy={p.busy || overlayOpen || meetingBusy || managementExportBusy} loading={management.loading}
@@ -274,7 +274,7 @@ export default function StarCustomerGoals(p: Props) {
       onBusyChange={setManagementUiBusy}
       exportActions={<CustomerGoalManagementExport castName={p.castName} month={p.month}
         periodStart={management.data?.periodStart || ''} periodEnd={management.data?.periodEnd || ''}
-        rows={managementRows} plannedVisits={management.plans}
+        rows={managementRows} defaultTargetSales={management.data?.defaultTargetSales} plannedVisits={management.plans}
         disabled={controlsBusy || management.loading || !!management.error || !!management.planError || !managementRows.length}
         onBusyChange={setManagementExportBusy}/>}
     />

@@ -67,9 +67,15 @@ export async function GET(request: Request) {
     const month = params.get('month')
     if (!validGoalMonth(month)) throw new StarLogError('対象月が不正です', 400)
     const { client, cast, canEdit } = await managementSession(castId)
-    const customers = await fetchAllPaginated<Customer>((from, to) => client.from('customers').select('*')
-      .eq('cast_name', cast.cast_name).in('nomination_status', ['本指名', '場内']).order('id').range(from, to))
+    const [customers, monthlyTarget] = await Promise.all([
+      fetchAllPaginated<Customer>((from, to) => client.from('customers').select('*')
+        .eq('cast_name', cast.cast_name).in('nomination_status', ['本指名', '場内']).order('id').range(from, to)),
+      client.from('cast_targets').select('target_avg_spend').eq('cast_id', cast.id).eq('month', month).maybeSingle(),
+    ])
+    if (monthlyTarget.error) throw monthlyTarget.error
     if (customers.length >= 100000) throw new Error('customer limit')
+    const price = Math.round(Number(monthlyTarget.data?.target_avg_spend))
+    const defaultTargetSales = Number.isSafeInteger(price) && price > 0 && price <= 99_999_999 ? price : null
     const candidates = new Map(customers.filter(customerGoalManagementCandidate).map(customer => {
       const id = String(customer.id)
       return [id, { ...customer, id }]
@@ -129,7 +135,7 @@ export async function GET(request: Request) {
         })
       }
     }
-    return NextResponse.json({ rows, canEdit, month, ...period } satisfies CustomerGoalManagementData, { headers })
+    return NextResponse.json({ rows, canEdit, month, defaultTargetSales, ...period } satisfies CustomerGoalManagementData, { headers })
   } catch (error) { return failure(error) }
 }
 

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import type { PlannedVisit } from '@/types'
-import type { CustomerGoalManagementRow, GoalManagementVisit } from '@/lib/customerGoalManagement'
+import { customerGoalManagementTargets, type CustomerGoalManagementRow, type GoalManagementVisit } from '@/lib/customerGoalManagement'
 import { validateCustomerGoal, type CustomerGoalInput } from '@/lib/starCustomerGoals'
 import type { ManagementPlanInput } from './CustomerGoalManagement'
 import { actualSales, monthLabel, nameOf, shortDate, timeLabel, yen } from './CustomerGoalManagementFormat'
@@ -110,19 +110,22 @@ export function VisitDetails({ row, visit, onClose }: {row:CustomerGoalManagemen
   </CustomerGoalsOverlay>
 }
 
-export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, plansError, onSaveGoal, onClose, ...planActions }: PlanActions & {
+export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, defaultTargetSales, plansError, onSaveGoal, onClose, ...planActions }: PlanActions & {
   row: CustomerGoalManagementRow
   plans: readonly PlannedVisit[]
   month: string
   castId: string
   canEdit: boolean
+  defaultTargetSales?: number | null
   plansError?: string | null
   onSaveGoal: (input: CustomerGoalInput) => Promise<unknown>
   onClose: () => void
 }) {
-  const initial = row.goal
-  const [source, setSource] = useState(() => ({sales:initial?.target_sales?.toString() ?? '', visits:initial?.target_visits?.toString() ?? '',
-    note:initial?.note || '', revision:initial?.revision || 0}))
+  const [source, setSource] = useState(() => {
+    const initial = customerGoalManagementTargets(row.goal, defaultTargetSales)
+    return { sales: initial.target_sales?.toString() ?? '', visits: initial.target_visits?.toString() ?? '',
+      note: row.goal?.note ?? '', revision: row.goal?.revision ?? 0 }
+  })
   const [sales, setSales] = useState(source.sales)
   const [visits, setVisits] = useState(source.visits)
   const [note, setNote] = useState(source.note)
@@ -133,10 +136,11 @@ export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, plansEr
   const [selectedVisit, setSelectedVisit] = useState<GoalManagementVisit | null>(null)
   const { saving, setSaving, start, end, mayEditPlans } = planActions
   const dirty = sales !== source.sales || visits !== source.visits || note !== source.note
+  const canSave = dirty || source.revision === 0
   const canAdd = mayEditPlans && start <= end
   const goalSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (saving || !canEdit || !dirty) return
+    if (saving || !canEdit || !canSave) return
     const input = {castId, customerId:String(row.customer.id), month, targetSales:numberOrNull(sales), targetVisits:numberOrNull(visits),
       note:note.trim(), expectedRevision:source.revision}
     const invalid = validateCustomerGoal(input)
@@ -159,7 +163,7 @@ export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, plansEr
   return <CustomerGoalsOverlay title={`${nameOf(row.customer)} · 目標と予定`} onClose={close} busy={saving}>
     <div className={styles.editorStack}>
       <form className={styles.form} onSubmit={event => {void goalSave(event)}}>
-        <h3>当月の目標 <small>{monthLabel(month)}</small></h3>
+        <h3>当月の目標 <small>{monthLabel(month)}{source.revision === 0 ? ' · 初期値' : ''}</small></h3>
         <div className={styles.fields}>
           <label>目標売上（円）<input inputMode="numeric" type="number" step={1} min={0} max={99999999} value={sales} disabled={!canEdit || saving} onChange={e=>setSales(e.target.value)}/></label>
           <label>目標来店回数<input inputMode="numeric" type="number" step={1} min={0} max={999} value={visits} disabled={!canEdit || saving} onChange={e=>setVisits(e.target.value)}/></label>
@@ -170,7 +174,7 @@ export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, plansEr
         {discard ? <div className={styles.confirm} role="alert"><p>入力を破棄して閉じますか？</p><div className={styles.formActions}>
           <button type="button" onClick={()=>setDiscard(false)}>編集を続ける</button><button type="button" onClick={onClose}>破棄する</button>
         </div></div> : canEdit && <div className={styles.formActions}>
-          <button type="submit" className={styles.primary} disabled={saving || !dirty}>{saving ? '保存中…' : '目標を保存'}</button>
+          <button type="submit" className={styles.primary} disabled={saving || !canSave}>{saving ? '保存中…' : '目標を保存'}</button>
         </div>}
       </form>
       <section className={styles.editorStack}>

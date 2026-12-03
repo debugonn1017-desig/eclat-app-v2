@@ -101,6 +101,10 @@ const fixtureCasts = [
   { id: castId, cast_name: 'あかり', display_name: 'あかり', cast_tier: 'AC', is_active: true, sort_order: 0 },
   { id: secondCastId, cast_name: 'りな', display_name: 'りな', cast_tier: 'BA', is_active: true, sort_order: 1 },
 ]
+const fixtureUnitPrices = {
+  [castId]: { '2026-11': 60000, '2026-12': 72500 },
+  [secondCastId]: { '2026-11': 50000 },
+}
 let customers, goals, cycles, events, goalWrites, fixtureMode = 'cast', conflict = false, fail = false, failSearchPage = 0
 let searchRequests, staffGoalRequests, rosterSalesVisits, rosterExtensionSales, rosterSalesCasts, plannedVisits, eventEligibleIds
 const meetingFixture = createCustomerMeetingFixture({ logic: fixtureMeetingLogic, getCustomers: () => customers })
@@ -116,7 +120,7 @@ function reset(staff = false) {
     { id: 'extension-1', cast_id: castId, sale_date: '2026-11-02', amount_spent: 15000 },
     { id: 'extension-2', cast_id: secondCastId, sale_date: '2026-11-03', amount_spent: 35000 },
   ] : []
-  goals = new Map(customers.filter((_, i) => i !== 5).map((c, i) => [`2026-11:${c.id}`, { cast_id: castId, customer_id: Number(c.id), month: '2026-11-01', target_sales: i === 0 ? 300000 : 100000, target_visits: 3, note: i === 0 ? '月後半のお食事を相談する' : '金曜の出勤前に連絡する', revision: 1, updated_at: '2026-11-03T00:00:00Z' }]))
+  goals = new Map(customers.filter(c => !['6', '56'].includes(c.id)).map((c, i) => [`2026-11:${c.id}`, { cast_id: castId, customer_id: Number(c.id), month: '2026-11-01', target_sales: i === 0 ? 300000 : 100000, target_visits: 3, note: i === 0 ? '月後半のお食事を相談する' : '金曜の出勤前に連絡する', revision: 1, updated_at: '2026-11-03T00:00:00Z' }]))
   if (staff) goals = new Map(['2026-11', '2026-12'].flatMap(month => customers.map(c => [`${month}:${c.id}`, { cast_id: c.cast_name === 'りな' ? secondCastId : castId, customer_id: Number(c.id), month: month + '-01', target_sales: (c.cast_name === 'りな' ? 500000 : 300000) + (month === '2026-12' ? 100000 : 0), target_visits: c.cast_name === 'りな' ? 5 : 3, note: `${c.cast_name}の${month === '2026-11' ? '11月' : '12月'}備考・担当別の目標`, revision: 1, updated_at: '2026-11-03T00:00:00Z' }])))
   cycles = customers.map(c => ({ id: `22222222-2222-4222-8222-${c.id.padStart(12, '0')}`, customer_id: Number(c.id), started_on: null, opened_at: '2026-10-01T00:00:00Z', ended_at: null, last_checked_on: null, last_status: '返信待ち', last_checked_by: null }))
   events = new Map(); goalWrites = []; searchRequests = []; staffGoalRequests = []; conflict = false; fail = false; failSearchPage = 0
@@ -255,7 +259,8 @@ createServer(async (request, response) => {
         ...v, id: `visit-${customer.id}-${index}`, customer_id: customer.id, amount_spent: customer.id === '1' ? 120000 : 0, memo: null })),
       eventEligible: eventEligibleIds.has(customer.id),
     }))
-    json({ month, rows, canEdit: !readonly, ...managementPeriod }); return
+    const defaultTargetSales = fixtureUnitPrices[cast?.id]?.[month] ?? null
+    json({ month, rows, defaultTargetSales, canEdit: !readonly, ...managementPeriod }); return
   }
   if (url.pathname === '/api/customer-goals/management' && request.method === 'PATCH') {
     if (readonly) { json({ error: '閲覧のみ' }, 403); return }
