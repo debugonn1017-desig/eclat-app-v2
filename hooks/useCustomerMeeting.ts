@@ -60,7 +60,7 @@ function useMeetingResource<T extends Resource>(url: string, enabled: boolean, a
     if (!enabled) return
     const changed = (event: Event) => {
       const record = (event as CustomEvent<CustomerMeetingRecord>).detail
-      if (!record || (record.customer_id !== customerId && record.visit_date !== date)) return
+      if (!record || (customerId ? record.customer_id !== customerId : !date || record.visit_date > date)) return
       activeRead.current?.abort()
       setLoaded(previous => {
         if (previous?.url !== url) return previous

@@ -2,7 +2,7 @@ import { StarLogError } from '@/lib/starLogServer'
 import { fetchAllPaginated } from '@/lib/supabaseHelpers'
 import { todayJST } from '@/lib/dateUtils'
 import { MEETING_CUSTOMER_COLUMNS, MEETING_VISIT_COLUMNS, MEETING_RECORD_COLUMNS, validMeetingId, normaliseMeetingRecord, type CustomerMeetingCustomer, type CustomerMeetingVisit, type CustomerMeetingRecord } from '@/lib/customerMeeting'
-import { meetingResponse, meetingSession, meetingFailure, meetingRows } from '../shared'
+import { meetingResponse, meetingSession, meetingFailure, meetingRows, meetingVenueEntry } from '../shared'
 
 export async function GET(request: Request) {
   try {
@@ -15,8 +15,9 @@ export async function GET(request: Request) {
     if (customer.error) throw customer.error
     if (!customer.data) throw new StarLogError('お客様を閲覧できません', 403)
     // ⭐️解除・担当変更・元来店削除後も、現在の顧客閲覧範囲の履歴を保持する。
-    const records = (await fetchAllPaginated<CustomerMeetingRecord>((from, to) => client.from('customer_meeting_records').select(MEETING_RECORD_COLUMNS).eq('customer_id', Number(customerId)).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to))).map(normaliseMeetingRecord)
-    if (records.length >= 100000) throw new Error('会議履歴の取得上限')
+    const storedRecords = await fetchAllPaginated<CustomerMeetingRecord>((from, to) => client.from('customer_meeting_records').select(MEETING_RECORD_COLUMNS).eq('customer_id', Number(customerId)).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, to))
+    if (storedRecords.length >= 100000) throw new Error('会議履歴の取得上限')
+    const records = storedRecords.map(normaliseMeetingRecord)
     const visits: CustomerMeetingVisit[] = []
     const currentCustomer = customer.data as CustomerMeetingCustomer
     // 初回保存と同じ資格のときだけ、未記録の実来店を通常ログから編集候補にする。
@@ -35,6 +36,7 @@ export async function GET(request: Request) {
         visits.push(...batch)
       }
     }
-    return meetingResponse(request, { customerId, records, rows: meetingRows([currentCustomer], visits, records, canEdit), canEdit })
+    const venueHistory = request.headers.get('X-Customer-Meeting-Schema') === '4' ? storedRecords.map(meetingVenueEntry) : []
+    return meetingResponse(request, { customerId, records, rows: meetingRows([currentCustomer], visits, records, canEdit, { venueHistory }), canEdit })
   } catch (error) { return meetingFailure(error) }
 }

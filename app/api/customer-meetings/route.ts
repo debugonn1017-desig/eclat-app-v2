@@ -3,7 +3,7 @@ import { fetchAllPaginated } from '@/lib/supabaseHelpers'
 import { todayJST } from '@/lib/dateUtils'
 import { fetchStaffStarInitialVisitCustomerIds } from '@/lib/staffStarVisitDate'
 import { MEETING_CUSTOMER_COLUMNS, MEETING_VISIT_COLUMNS, firstVisitMeetingRow, normaliseMeetingRecord, validateMeetingInput, validMeetingDate, type CustomerMeetingCustomer, type CustomerMeetingVisit, type CustomerMeetingInput, type CustomerMeetingRecord } from '@/lib/customerMeeting'
-import { meetingResponse, meetingSession, meetingFailure, meetingRecordsForVisits, meetingRows } from './shared'
+import { meetingResponse, meetingSession, meetingFailure, meetingRecordsForVisits, meetingRows, previousMeetingVenues } from './shared'
 
 export async function GET(request: Request) {
   try {
@@ -27,9 +27,12 @@ export async function GET(request: Request) {
       visits.push(...batch)
     }
     const records = await meetingRecordsForVisits(client, visits.map(visit => String(visit.id)))
-    const rows = meetingRows(customers, visits, records, canEdit, true)
-    // 旧JSは数値の来店IDのみ対応。新しい一覧に限り、実績を作らない初回来店日の候補を補う。
     const schema = request.headers.get('X-Customer-Meeting-Schema')
+    const recordedVisits = new Set(records.map(record => record.visit_id))
+    const unrecordedCustomerIds = [...new Set(visits.filter(visit => !recordedVisits.has(String(visit.id))).map(visit => String(visit.customer_id)))]
+    const venueHistory = schema === '4' ? await previousMeetingVenues(client, unrecordedCustomerIds, date) : []
+    const rows = meetingRows(customers, visits, records, canEdit, { keepChangedSources: true, venueHistory })
+    // 旧JSは数値の来店IDのみ対応。新しい一覧に限り、実績を作らない初回来店日の候補を補う。
     if ((schema === '3' || schema === '4') && customers.some(customer => customer.nomination_status === '場内' && customer.first_visit_date === date)) {
       const initialIds = await fetchStaffStarInitialVisitCustomerIds(client, date, today)
       const actualCustomerIds = new Set(visits.map(visit => String(visit.customer_id)))

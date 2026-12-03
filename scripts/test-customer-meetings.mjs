@@ -20,6 +20,7 @@ const legacyValues = { ...values }; delete legacyValues.repeat
 const schema2Headers = { 'X-Customer-Meeting-Schema': '2' }
 const schema3Headers = { 'X-Customer-Meeting-Schema': '3' }
 const schema4Headers = { 'X-Customer-Meeting-Schema': '4' }
+const venueProjection = 'customer_id,visit_id,visit_date,revision,regular_venues:values->>regular_venues'
 const input = overrides => ({ customerId: '1', visitId: '11', expectedVisitDate: '2026-11-02', expectedRevision: 0, requestId: randomUUID(), values: { ...values, next_info: '次回の予定を確認' }, ...overrides })
 let db, first, sourceBefore, legacyRecord, recordsBeforeMigration, recordsAfterMigration, securityBeforeMigration, securityAfterMigration
 before(async () => {
@@ -177,20 +178,28 @@ function apiFixture({ profile = { id: ids.cast, role: 'cast', cast_name: 'りな
   class ApiError extends Error { constructor(message, status) { super(message); this.status = status } }
   const allowed = row => profile.role !== 'cast' || datasets.customers.some(c => String(c.id) === String(row.customer_id ?? row.id) && c.cast_name === profile.cast_name)
   function from(table) {
-    const filters = [], orders = [], call = { table, columns: '', range: null, equalities: [] }; calls.push(call)
+    const filters = [], orders = [], call = { table, columns: '', range: null, equalities: [], inclusions: [] }; calls.push(call)
     const result = () => {
       if (failTable === table || failQuery?.(call)) return { data: null, error: { message: 'fixture DB unavailable' } }
       let rows = (datasets[table] || []).filter(allowed).filter(row => filters.every(filter => filter(row)))
       for (const [key, asc] of orders.slice().reverse()) rows.sort((a, b) => (String(a[key] ?? '').localeCompare(String(b[key] ?? ''), 'en', { numeric: true })) * (asc ? 1 : -1))
       if (call.range) rows = rows.slice(call.range[0], call.range[1] + 1)
+      if (call.columns === venueProjection) rows = rows.map(({ customer_id, visit_id, visit_date, revision, values }) => ({
+        customer_id, visit_id, visit_date, revision, regular_venues: values.regular_venues ?? null,
+      }))
       return { data: rows, error: null }
     }
     const query = {
       select(columns) { call.columns = columns; return query },
       eq(key, value) { call.equalities.push([key, value]); filters.push(row => String(row[key]) === String(value)); return query },
-      in(key, values) { filters.push(row => values.map(String).includes(String(row[key]))); return query },
+      in(key, values) { call.inclusions.push([key, values]); filters.push(row => values.map(String).includes(String(row[key]))); return query },
       lte(key, value) { filters.push(row => row[key] <= value); return query },
       gte(key, value) { filters.push(row => row[key] >= value); return query },
+      not(key, operator, value) {
+        assert.deepEqual([key, operator, value], ['values->>regular_venues', 'is', null])
+        filters.push(row => row.values?.regular_venues != null)
+        return query
+      },
       or(value) {
         if (value === 'customer_rank.is.null,customer_rank.neq.切れた') filters.push(row => row.customer_rank == null || row.customer_rank !== '切れた')
         else { assert.equal(value, 'is_planned.is.null,is_planned.eq.false'); filters.push(row => row.is_planned == null || row.is_planned === false) }
@@ -680,4 +689,90 @@ test('schema4の一覧と個別履歴は同一の店舗欄を返し、旧schema�
   }
   assert.equal(f.calls.find(call => call.rpc).args.p_values.regular_venues, '店A')
   assert.equal(record.values.regular_venues, '店A')
+})
+
+test('未保存の来店は同じ顧客の直近の店舗だけを引き継ぎ、一覧と個別詳細で一致する', async () => {
+  const first = { ...visit, id: 10, visit_date: '2026-10-31' }
+  const previous = { ...visit, id: 11, visit_date: '2026-11-01' }
+  const legacy = { ...previous, id: 12 }
+  const beforeSameDay = { ...visit, id: 18 }
+  const sameDay = { ...visit, id: 19 }
+  const afterSameDay = { ...visit, id: 20 }
+  const followingDay = { ...visit, id: 25, visit_date: '2026-11-03' }
+  const visitForOtherCustomer = { ...visit, id: 30, customer_id: 2 }
+  const recordForVisit = (visit, overrides) => historyRecord({ customer_id: Number(visit.customer_id), visit_id: Number(visit.id), visit_date: visit.visit_date, ...overrides })
+  const records = [
+    recordForVisit(previous, { revision: 2, values: { ...values, regular_venues: '直近の店舗', priority: '高', table_number: '他日の卓', next_info: '他日の会議メモ', thank_you: true, meeting_amount: 12345 } }),
+    recordForVisit(sameDay, { values: { ...values, regular_venues: '同日の店舗', next_info: '同日の保存メモ' } }),
+    recordForVisit(previous, { values: { ...values, regular_venues: '修正前の店舗' } }),
+    recordForVisit(first, { values: { ...values, regular_venues: '以前の店舗' } }),
+    recordForVisit(legacy, { values: { ...legacyValues } }),
+    recordForVisit(followingDay, { values: { ...values, regular_venues: '後日の店舗' } }),
+    historyRecord({ customer_id: 3, visit_id: 13, values: { ...values, regular_venues: '別担当の店舗' } }),
+  ]
+  const original = structuredClone(records)
+  const f = apiFixture({
+    customers: [customer, { ...customer, id: 2 }, { ...customer, id: 3, cast_name: 'なみ' }, { ...customer, id: 4 }],
+    visits: [first, previous, legacy, beforeSameDay, sameDay, afterSameDay, followingDay, visitForOtherCustomer],
+    records,
+  })
+  const listUrl = 'https://example.test/api/customer-meetings?date=2026-11-02'
+  const historyUrl = 'https://example.test/api/customer-meetings/history?customerId=1'
+  const readRows = async (route, url) => {
+    const response = await route.GET(new Request(url, { headers: schema4Headers }))
+    assert.equal(response.status, 200)
+    return (await response.json()).rows
+  }
+  const dayRows = await readRows(f.list, listUrl)
+  const historyRows = await readRows(f.history, historyUrl)
+  for (const rows of [dayRows, historyRows]) {
+    for (const [target, venue] of [[beforeSameDay, '直近の店舗'], [afterSameDay, '同日の店舗']]) {
+      const row = rows.find(row => row.visit.id === String(target.id))
+      assert.equal(row.record, null)
+      assert.deepEqual(row.values, { ...logic.defaultMeetingValues(customer, target), regular_venues: venue })
+    }
+    const saved = rows.find(row => row.visit.id === String(sameDay.id))
+    assert.deepEqual(saved.record.values, records[1].values)
+    assert.deepEqual(saved.values, records[1].values)
+  }
+  assert.equal(dayRows.find(row => row.visit.id === String(visitForOtherCustomer.id)).values.regular_venues, '')
+  assert.equal(historyRows.find(row => row.visit.id === String(legacy.id)).values.regular_venues, '')
+  const projectionReads = f.calls.filter(call => call.table === 'customer_meeting_records' && call.columns === venueProjection)
+  assert(projectionReads.length > 0)
+  for (const call of projectionReads) {
+    assert.deepEqual(call.inclusions.find(([key]) => key === 'customer_id')?.[1].map(String).sort(), ['1', '2'])
+    assert(call.range)
+  }
+  const beforeLegacyRead = f.calls.length
+  const legacyResponse = await f.list.GET(new Request(listUrl, { headers: schema3Headers }))
+  assert.equal(legacyResponse.status, 200)
+  assert.equal((await legacyResponse.json()).rows.find(row => row.visit.id === String(afterSameDay.id)).values.regular_venues, undefined)
+  assert(!f.calls.slice(beforeLegacyRead).some(call => call.columns === venueProjection))
+  assert(!f.calls.some(call => call.rpc))
+  assert.deepEqual(records, original)
+})
+
+test('店舗欄を明示的に空欄で保存すると旧形式の記録を挟んでも以前の店舗を復活させない', async () => {
+  const entered = { ...visit, id: 11, visit_date: '2026-11-01' }
+  const cleared = { ...visit, id: 12, visit_date: '2026-11-02' }
+  const legacy = { ...visit, id: 13, visit_date: '2026-11-03' }
+  const next = { ...visit, id: 14, visit_date: '2026-11-04' }
+  const records = [
+    historyRecord({ visit_id: entered.id, visit_date: entered.visit_date, values: { ...values, regular_venues: '以前の店舗' } }),
+    historyRecord({ visit_id: cleared.id, visit_date: cleared.visit_date, values: { ...values, regular_venues: '解除前の店舗' } }),
+    historyRecord({ visit_id: cleared.id, visit_date: cleared.visit_date, revision: 2, values: { ...values, regular_venues: '' } }),
+    historyRecord({ visit_id: legacy.id, visit_date: legacy.visit_date, values: { ...legacyValues } }),
+  ]
+  const f = apiFixture({ customers: [customer], visits: [entered, cleared, legacy, next], records })
+  const [list, history] = await Promise.all([
+    f.list.GET(new Request('https://example.test/api/customer-meetings?date=2026-11-04', { headers: schema4Headers })),
+    f.history.GET(new Request('https://example.test/api/customer-meetings/history?customerId=1', { headers: schema4Headers })),
+  ])
+  for (const response of [list, history]) {
+    assert.equal(response.status, 200)
+    const row = (await response.json()).rows.find(row => row.visit.id === String(next.id))
+    assert.equal(row.record, null)
+    assert.equal(row.values.regular_venues, '')
+  }
+  assert(!f.calls.some(call => call.rpc))
 })
