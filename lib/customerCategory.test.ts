@@ -104,16 +104,29 @@ test('CUSTOMERS: 全組み合わせ (指名6×ランク8×地域5=240) でv0.3.1
   assert.equal(count, NOMINATIONS.length * RANKS.length * REGIONS.length)
 })
 
-test('キャスト顧客一覧では場内をお住まいで分け、切れたなど他の分類は維持する', () => {
-  const categoriesByRegion = new Map([['福岡県', '県内場内'], ['東京都', '県外場内']])
+test('キャスト顧客一覧では場内と地域設定済みの本指名をお住まいで分ける', () => {
+  type CastCategory = ReturnType<typeof classifyCastCustomersTab>
+  const honshimeiCategories = new Map<string, CastCategory>([['福岡県', '県内顧客'], ['東京都', '県外顧客']])
+  const banaiCategories = new Map<string, CastCategory>([['福岡県', '県内場内'], ['東京都', '県外場内']])
   for (const c of allCombos()) {
     const previous = classifyCustomersTab(c)
-    const expected = previous === '場内' ? categoriesByRegion.get(c.region ?? '') ?? 'その他場内' : previous
+    const region = c.region ?? ''
+    let expected: CastCategory
+    if (previous === '場内') {
+      expected = banaiCategories.get(region) ?? 'その他場内'
+    } else if (previous === 'その他' && c.nomination_status === '本指名') {
+      expected = honshimeiCategories.get(region) ?? 'その他'
+    } else {
+      expected = previous
+    }
     assert.equal(classifyCastCustomersTab(c), expected, label(c))
   }
   assert.equal(classifyCastCustomersTab({ nomination_status: '場内', region: '海外' }), '県外場内')
   assert.equal(classifyCastCustomersTab({ nomination_status: '場内', region: ' 福岡県 ' }), '県内場内')
   assert.equal(classifyCastCustomersTab({ nomination_status: '場内' }), 'その他場内')
+  assert.equal(classifyCastCustomersTab({ nomination_status: '本指名', region: ' 福岡県 ' }), '県内顧客')
+  assert.equal(classifyCastCustomersTab({ nomination_status: '本指名', customer_rank: 'A', region: ' 福岡県 ' }), '県内顧客')
+  assert.equal(classifyCastCustomersTab({ nomination_status: '本指名', customer_rank: 'X', region: '海外' }), '県外顧客')
 })
 
 // ═══ 2. SALES: 全組み合わせで旧 getCategory と完全一致 ═══════════════

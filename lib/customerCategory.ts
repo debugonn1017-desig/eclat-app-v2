@@ -88,12 +88,13 @@ export function classifyCustomersTab(c: CustomerCategoryInput): CustomersTabCate
   return null
 }
 
-/** キャストの顧客一覧では、場内をお住まいで分ける。 */
+/** キャストの顧客一覧では場内とランク未設定の本指名もお住まいで分ける。 */
 export function classifyCastCustomersTab(c: CustomerCategoryInput): CastCustomersTabCategory | null {
-  const category = classifyCustomersTab(c)
+  const region = c.region?.trim()
+  const category = classifyCustomersTab({ nomination_status: c.nomination_status, customer_rank: c.customer_rank, region })
+  if (category === 'その他' && region) return region === '福岡県' ? '県内顧客' : '県外顧客'
   if (category !== '場内') return category
 
-  const region = c.region?.trim()
   if (!region) return 'その他場内'
   return region === '福岡県' ? '県内場内' : '県外場内'
 }
