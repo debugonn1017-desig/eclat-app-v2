@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
+import { AGE_GROUPS, OCCUPATIONS, REGIONS, type AgeGroup, type Occupation, type Region } from '@/types'
 import styles from './PlannedVisitCreateDialog.module.css'
 
 export type PlannedVisitCastOption = { id: string; cast_name: string }
@@ -13,6 +14,17 @@ export type PlannedVisitCustomerOption = {
   nickname: string | null
   region: string | null
   nomination_status: string | null
+}
+
+type OptionalCustomerProfile = {
+  region?: Region
+  age_group?: AgeGroup
+  occupation?: Occupation
+}
+
+export type PlannedVisitCustomerRegistration = OptionalCustomerProfile & {
+  customer_name: string
+  cast_name: string
 }
 
 export type PlannedVisitPerson = {
@@ -43,7 +55,7 @@ type Props = {
   castOptions: readonly PlannedVisitCastOption[]
   value: PlannedVisitPerson
   onChange: (value: PlannedVisitPerson) => void
-  onCreate: (name: string, castName: string) => Promise<PlannedVisitCustomerOption>
+  onCreate: (customer: PlannedVisitCustomerRegistration) => Promise<PlannedVisitCustomerOption>
   excludedCustomerIds: ReadonlySet<string>
   existingPlans: readonly PlannedVisitCalendarItem[]
   checkExisting: boolean
@@ -59,6 +71,7 @@ export default function PlannedVisitCustomerPicker({
   const [search, setSearch] = useState<CustomerSearch | null>(null)
   const [addingCustomer, setAddingCustomer] = useState(false)
   const [newName, setNewName] = useState('')
+  const [newProfile, setNewProfile] = useState<OptionalCustomerProfile>({})
   const [createError, setCreateError] = useState('')
   const id = useId()
   const selected = useRef<HTMLParagraphElement>(null)
@@ -116,7 +129,7 @@ export default function PlannedVisitCustomerPicker({
     if (!name || !castName || disabled) return
     setCreateError('')
     try {
-      const customer = await onCreate(name, castName)
+      const customer = await onCreate({ ...newProfile, customer_name: name, cast_name: castName })
       onChange({ castId: value.castId, customer })
       setKeyword('')
       setAddingCustomer(false)
@@ -142,6 +155,7 @@ export default function PlannedVisitCustomerPicker({
         setSearch(null)
         setAddingCustomer(false)
         setNewName('')
+        setNewProfile({})
         setCreateError('')
       }}>
         <option value="">キャストを選択</option>
@@ -169,6 +183,38 @@ export default function PlannedVisitCustomerPicker({
                 void registerCustomer()
               }
             }} />
+        </label>
+        <div className={styles.grid}>
+          <label className={styles.field}>
+            お住まい <small>任意</small>
+            <select value={newProfile.region ?? ''} disabled={disabled} onChange={event => {
+              const region = REGIONS.find(option => option === event.target.value)
+              setNewProfile(previous => ({ ...previous, region }))
+            }}>
+              <option value="">未入力</option>
+              {REGIONS.map(region => <option key={region} value={region}>{region}</option>)}
+            </select>
+          </label>
+          <label className={styles.field}>
+            年代 <small>任意</small>
+            <select value={newProfile.age_group ?? ''} disabled={disabled} onChange={event => {
+              const ageGroup = AGE_GROUPS.find(option => option === event.target.value)
+              setNewProfile(previous => ({ ...previous, age_group: ageGroup }))
+            }}>
+              <option value="">未入力</option>
+              {AGE_GROUPS.map(ageGroup => <option key={ageGroup} value={ageGroup}>{ageGroup}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className={styles.field}>
+          職業 <small>任意</small>
+          <select value={newProfile.occupation ?? ''} disabled={disabled} onChange={event => {
+            const occupation = OCCUPATIONS.find(option => option === event.target.value)
+            setNewProfile(previous => ({ ...previous, occupation }))
+          }}>
+            <option value="">未入力</option>
+            {OCCUPATIONS.map(occupation => <option key={occupation} value={occupation}>{occupation}</option>)}
+          </select>
         </label>
         {createError && <p className={styles.error} role="alert">{createError}</p>}
         <div className={styles.pickerActions}>
@@ -205,7 +251,7 @@ export default function PlannedVisitCustomerPicker({
           })}
         </ul>}
         <button type="button" className={styles.inlineAction} disabled={disabled || !castName}
-          onClick={() => { setNewName(query); setCreateError(''); setAddingCustomer(true) }}>＋ お客様を新規登録</button>
+          onClick={() => { setNewName(query); setNewProfile({}); setCreateError(''); setAddingCustomer(true) }}>＋ お客様を新規登録</button>
       </div>
     )}
 

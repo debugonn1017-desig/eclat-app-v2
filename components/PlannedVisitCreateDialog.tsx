@@ -9,6 +9,7 @@ import PlannedVisitCustomerPicker, {
   plannedVisitCustomerName,
   type PlannedVisitCastOption,
   type PlannedVisitCustomerOption,
+  type PlannedVisitCustomerRegistration,
   type PlannedVisitPerson,
 } from './PlannedVisitCustomerPicker'
 import styles from './PlannedVisitCreateDialog.module.css'
@@ -145,7 +146,7 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
     return () => controller.abort()
   }, [lookupKey, month])
 
-  async function createCustomer(customerName: string, castName: string): Promise<PlannedVisitCustomerOption> {
+  async function createCustomer(registration: PlannedVisitCustomerRegistration): Promise<PlannedVisitCustomerOption> {
     if (saving.current) throw new Error('保存中です。')
     saving.current = true
     setBusy(true)
@@ -153,14 +154,14 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
       const response = await fetch('/api/customers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ customer_name: customerName, cast_name: castName }),
+        body: JSON.stringify(registration),
       })
       const customer = await response.json().catch(() => null)
       if (!response.ok) {
         throw new Error(typeof customer?.error === 'string' ? customer.error : 'お客様を登録できませんでした。')
       }
       const id = Number(customer?.id)
-      if (!Number.isSafeInteger(id) || id < 1 || customer?.cast_name !== castName) {
+      if (!Number.isSafeInteger(id) || id < 1 || customer?.cast_name !== registration.cast_name) {
         throw new Error('登録内容を確認できませんでした。お客様を検索して確認してください。')
       }
       return { ...customer, id }

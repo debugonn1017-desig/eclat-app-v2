@@ -8,8 +8,8 @@ import {
   CustomerRank,
   NominationRoute,
   NominationStatus,
-  AgeGroup,
-  Occupation,
+  AGE_GROUPS,
+  OCCUPATIONS,
   REGIONS,
   Phase,
   SpouseStatus,
@@ -37,11 +37,6 @@ const ranks: CustomerRank[] = ['S', 'A', 'B', 'C', '切れた']
 const routes: NominationRoute[] = [
   '前店舗顧客', 'SNS指名', '紹介指名', '店舗外指名', '場内指名→本指名',
   'フリー→本指名', 'ヘルプ→本指名', 'ロイヤル層→本指名', 'その他',
-]
-const ages: AgeGroup[] = ['20代', '30代', '40代', '50代以上']
-const occupations: Occupation[] = [
-  '経営者', 'サラリーマン', '接待役が多い', '自営業', '医療系', '夜職',
-  '公務員・堅い職業', '土業', '不動産', '金融', '建設', '飲食', 'IT', '美容', '広告', '士業', 'その他',
 ]
 const nominationStatuses: NominationStatus[] = ['フリー', '場内', '本指名']
 const phases: Phase[] = ['認知', '場内', '初指名', 'リピート', '安定', '来店操作可能']
@@ -487,7 +482,7 @@ export default function CustomerForm({ initialData, onSubmit, onCancel, onSaving
               <FieldLabel>年代</FieldLabel>
               <select name="age_group" value={formData.age_group || ''} onChange={handleChange} className="eclat-input" style={{ ...selectBase, color: formData.age_group ? C.dark : placeholderColor }}>
                 <option value="">未登録</option>
-                {ages.map((a) => <option key={a} value={a}>{a}</option>)}
+                {AGE_GROUPS.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </div>
           </div>
@@ -513,7 +508,7 @@ export default function CustomerForm({ initialData, onSubmit, onCancel, onSaving
             <FieldLabel>職業</FieldLabel>
             <select name="occupation" value={formData.occupation || ''} onChange={handleChange} className="eclat-input" style={{ ...selectBase, color: formData.occupation ? C.dark : placeholderColor }}>
               <option value="">未登録</option>
-              {occupations.map((o) => <option key={o} value={o}>{o}</option>)}
+              {OCCUPATIONS.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
           </div>
 

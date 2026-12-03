@@ -24,26 +24,14 @@ export type NominationRoute =
   | 'ロイヤル層→本指名' 
   | 'その他';
 
-export type AgeGroup = '20代' | '30代' | '40代' | '50代以上';
+export const AGE_GROUPS = ['20代', '30代', '40代', '50代以上'] as const;
+export type AgeGroup = typeof AGE_GROUPS[number];
 
-export type Occupation = 
-  | '経営者'
-  | 'サラリーマン'
-  | '接待役が多い'
-  | '自営業'
-  | '医療系'
-  | '夜職'
-  | '公務員・堅い職業'
-  | '土業'
-  | '不動産'
-  | '金融'
-  | '建設'
-  | '飲食'
-  | 'IT'
-  | '美容'
-  | '広告'
-  | '士業'
-  | 'その他';
+export const OCCUPATIONS = [
+  '経営者', 'サラリーマン', '接待役が多い', '自営業', '医療系', '夜職',
+  '公務員・堅い職業', '土業', '不動産', '金融', '建設', '飲食', 'IT', '美容', '広告', '士業', 'その他',
+] as const;
+export type Occupation = typeof OCCUPATIONS[number];
 
 export const REGIONS = [
   '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県',
