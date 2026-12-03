@@ -145,7 +145,7 @@ function MobileCard({ row, plans, controls }: { row: CustomerGoalManagementRow; 
     </div>
     {row.goal?.note && <p className={styles.mobileNote} title={row.goal.note}><span className={styles.muted}>備考</span> {row.goal.note}</p>}
     <div className={styles.cardFoot}>
-      <span>次回 <b>{next ? `${shortDate(next.planned_date)} ${timeLabel(next.planned_time)}` : '未定'}</b></span>
+      <span className={next ? `${styles.nextPlan} ${styles.planStatus}` : undefined}>次回 <b>{next ? `${shortDate(next.planned_date)} ${timeLabel(next.planned_time)}` : '未定'}</b></span>
       <EventInput row={row} controls={controls} label/>
       <button type="button" className={styles.textButton} aria-label={`${nameOf(row.customer)}の目標・予定`} disabled={controls.disabled} onClick={() => controls.onOpen('manage', row)}>目標・予定</button>
     </div>
@@ -154,6 +154,10 @@ function MobileCard({ row, plans, controls }: { row: CustomerGoalManagementRow; 
 
 function SheetRow({ row, plans, controls }: {row: CustomerGoalManagementRow; plans: readonly PlannedVisit[]; controls: RowControls}) {
   const name = nameOf(row.customer)
+  const occupiedSlots = row.visits.length + plans.length
+  const targetVisits = row.goal?.target_visits ?? 0
+  const showMoreSlots = Math.max(targetVisits, occupiedSlots) > slotIndexes.length
+    || (controls.mayAddPlan && occupiedSlots === slotIndexes.length)
   return <tr className={styles.sheetRow} data-customer-id={row.customer.id} data-event-eligible={controls.eventChecked}>
     <td className={styles.fixedRegion}>{row.customer.region || '未設定'}</td>
     <td className={styles.fixedName}><CustomerHeading row={row} controls={controls}/></td>
@@ -170,25 +174,26 @@ function SheetRow({ row, plans, controls }: {row: CustomerGoalManagementRow; pla
     {slotIndexes.map(index => {
       const visit = row.visits[index]
       const plan = index >= row.visits.length ? plans[index - row.visits.length] : undefined
-      const available = index < (row.goal?.target_visits ?? 0)
-      if (visit) return <Fragment key={index}><td><button className={styles.cellButton} type="button" disabled={controls.disabled}
+      const withinTarget = index < targetVisits
+      const mayAddInSlot = controls.mayAddPlan && (withinTarget || index === occupiedSlots)
+      if (visit) return <Fragment key={index}><td className={styles.actualStatus}><button className={styles.cellButton} type="button" disabled={controls.disabled}
         aria-label={`${name} ${index + 1}回目の来店実績`} onClick={() => controls.onOpen('actual', row, { visit })}>
         {shortDate(visit.visit_date)}<span className={styles.slotSub}>来店済み</span>
-      </button></td><td className={styles.right}>{yen(Number(visit.amount_spent || 0))}</td></Fragment>
-      if (plan) return <Fragment key={index}><td>
+      </button></td><td className={`${styles.right} ${styles.actualStatus}`}>{yen(Number(visit.amount_spent || 0))}</td></Fragment>
+      if (plan) return <Fragment key={index}><td className={styles.planStatus}>
         {controls.mayEditPlans ? <button className={styles.cellButton} type="button" disabled={controls.disabled}
           aria-label={`${name} ${index + 1}回目の来店予定を編集`} onClick={() => controls.onOpen('plan', row, { plan })}>
           {shortDate(plan.planned_date)}<span className={styles.slotSub}>{timeLabel(plan.planned_time) || '予定'}</span>
         </button> : <>{shortDate(plan.planned_date)}<span className={styles.slotSub}>{timeLabel(plan.planned_time) || '予定'}</span></>}
-      </td><td className={styles.right}>—</td></Fragment>
-      return <Fragment key={index}><td className={!available ? styles.outside : undefined}>
-        {available && controls.mayAddPlan ? <button className={styles.cellButton} type="button" disabled={controls.disabled}
+      </td><td className={`${styles.right} ${styles.planStatus}`}>—</td></Fragment>
+      return <Fragment key={index}><td className={withinTarget ? undefined : styles.outside}>
+        {mayAddInSlot ? <button className={styles.cellButton} type="button" disabled={controls.disabled}
           aria-label={`${name} ${index + 1}回目の来店予定を登録`} onClick={() => controls.onOpen('plan', row)}>＋ 日程</button> : '—'}
-      </td><td className={`${styles.right} ${available ? '' : styles.outside}`}>—</td></Fragment>
+      </td><td className={`${styles.right} ${withinTarget ? '' : styles.outside}`}>—</td></Fragment>
     })}
     <td><EventInput row={row} controls={controls}/></td>
     <td className={styles.note}>{row.goal?.note || '—'}
-      {Math.max(row.goal?.target_visits || 0, row.visits.length + plans.length) > 5 && <button type="button" className={styles.textButton} disabled={controls.disabled}
+      {showMoreSlots && <button type="button" className={styles.textButton} disabled={controls.disabled}
         onClick={() => controls.onOpen('manage', row)}>6回目以降</button>}</td>
   </tr>
 }

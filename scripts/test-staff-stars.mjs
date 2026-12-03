@@ -1118,6 +1118,7 @@ function renderActualCastStars({ pc = true, embedded = true, starView = 'today',
     '@/components/StarCustomerGoals': Goals,
     '@/components/CompactListField': { __esModule: true, default: compactField }, '@/components/CustomerCardIndicators': indicators,
     '@/components/CustomerVisitPatternSummary': { __esModule: true, default: patternSummary }, '@/app/casts/[id]/customer-cards.module.css': cssModule('card'),
+    './StarCustomerGoals.module.css': cssModule('goals'),
   }).default
   return renderToStaticMarkup(React.createElement(Component, { castIdOverride: 'cast1', starsOnly, starsListOnly: embedded }))
 }

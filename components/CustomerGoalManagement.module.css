@@ -71,6 +71,7 @@ button[aria-expanded=true] > .chevron, button[aria-expanded=true] > .regionText 
   white-space: nowrap;
 }
 .root .cellButton:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.sheet .outside .cellButton { color: var(--accent); }
 .slotSub { display: block; color: var(--quiet); font-size: max(10px, calc(11px * var(--mg-scale))); line-height: 1.2; }
 .muted { color: #6c5565; font-size: 12px; }
 .root .muted { font-size: var(--small); }
@@ -118,6 +119,15 @@ button[aria-expanded=true] > .chevron, button[aria-expanded=true] > .regionText 
 .record > div > strong { display: block; font-size: 13px; }
 .record > div > span, .record small { font-size: 11.5px; color: #6c5565; }
 .record > button { flex: none; font-size: 12px; }
+.planStatus { --visit-bg: #ffe3c6; --visit-ink: #793c13; }
+.actualStatus { --visit-bg: #f3c7d8; --visit-ink: #742c49; }
+.sheetRow td:is(.planStatus, .actualStatus), .record:is(.planStatus, .actualStatus), .nextPlan {
+  background: var(--visit-bg);
+  color: var(--visit-ink);
+}
+.sheet td:is(.planStatus, .actualStatus) :is(.cellButton, .slotSub),
+.record:is(.planStatus, .actualStatus) small { color: inherit; }
+.nextPlan { border-radius: 4px; padding: 2px 5px; }
 .detailCard { align-items: stretch; flex-direction: column; }
 .detailCard header { display: flex; flex-wrap: wrap; gap: 7px; justify-content: space-between; }
 .detailGrid { margin: 0; }

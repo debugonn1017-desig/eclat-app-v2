@@ -57,6 +57,7 @@ import {
   type CustomerVisitPattern,
 } from '@/lib/customerVisitPattern'
 import customerCardStyles from '@/app/casts/[id]/customer-cards.module.css'
+import starGoalsStyles from './StarCustomerGoals.module.css'
 import { isSameCustomerId, resolveVisitNominationStatus } from '@/lib/castIssueVisibility'
 
 // ⚡ パフォーマンス対策: 重いタブ・モーダルは動的 import で遅延読み込み
@@ -1275,7 +1276,11 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
       </>}
       {/* ─── コンテンツ（スワイプ対応） ─── */}
       <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
-      <div style={{ maxWidth: (activeTab === 'SALES' || activeTab === 'RANKING') ? '1400px' : (isViewPC ? '1000px' : '700px'), margin: '0 auto', padding: isStarsListEmbed ? '0 0 16px' : '0 16px 16px' }}>
+      <div className={starsOnly && isViewPC ? starGoalsStyles.workspaceContent : undefined} style={{
+        maxWidth: (activeTab === 'SALES' || activeTab === 'RANKING') ? '1400px' : (isViewPC ? 'var(--cast-workspace-max-width, 1000px)' : '700px'),
+        margin: '0 auto',
+        padding: isStarsListEmbed ? '0 0 16px' : '0 16px 16px',
+      }}>
 
         {/* ── KPI タブ ── */}
         {activeTab === 'KPI' && !canViewKPI && (

@@ -178,11 +178,11 @@ export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, plansEr
           実来店 {row.visits.length}回 ｜ 予定 {plansError ? '—' : `${plans.length}件`} ｜ 日程未定 {plansError ? '—' : `${unscheduled}回`}
         </p></div>
         {plansError && <p className={styles.error} role="alert">{plansError}</p>}
-        {row.visits.map((visit,index)=><div key={visit.id} className={styles.record}>
+        {row.visits.map((visit,index)=><div key={visit.id} className={`${styles.record} ${styles.actualStatus}`}>
           <div><strong>{index + 1}回目　{shortDate(visit.visit_date)} <small>来店済み</small></strong><span>{yen(Number(visit.amount_spent || 0))}</span></div>
           <button type="button" disabled={saving} onClick={()=>setSelectedVisit(visit)}>実績を見る</button>
         </div>)}
-        {plans.map((plan,index)=><div key={plan.id} className={styles.record}>
+        {plans.map((plan,index)=><div key={plan.id} className={`${styles.record} ${styles.planStatus}`}>
           <div><strong>{row.visits.length + index + 1}回目　{shortDate(plan.planned_date)} {timeLabel(plan.planned_time)} <small>予定あり</small></strong>
             {plan.memo && <span>{plan.memo}</span>}</div>
           {mayEditPlans && <button type="button" disabled={saving} onClick={()=>setSelectedPlan({existing:plan})}>編集・取り消し</button>}
@@ -192,7 +192,10 @@ export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, plansEr
           {canAdd && <button type="button" disabled={saving} onClick={()=>setSelectedPlan({})}>日程を入れる</button>}
         </div>)}
         {!plansError && unscheduled > unplannedCount && <p className={styles.muted}>ほか日程未定 {unscheduled - unplannedCount}回</p>}
-        {!row.visits.length && !plans.length && !unscheduled && !plansError && <p className={styles.muted}>目標回数を設定すると来店枠が表示されます。</p>}
+        {!row.visits.length && !plans.length && !unscheduled && !plansError && <p className={styles.muted}>当月の来店・予定はありません。</p>}
+        {canAdd && !unscheduled && <div className={styles.formActions}>
+          <button type="button" disabled={saving} onClick={()=>setSelectedPlan({})}>＋ 来店予定を追加</button>
+        </div>}
       </section>
     </div>
   </CustomerGoalsOverlay>
