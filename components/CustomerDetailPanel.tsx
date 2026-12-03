@@ -1570,6 +1570,8 @@ export default function CustomerDetailPanel({
             <InfoRow label="トレンド" value={customer.trend} />
           </Card>
 
+          <CustomerMeetingHistory customerId={String(customerId)} variant="details" onBusyChange={setMeetingEditing}/>
+
           {/* 固定メモ */}
           {customer.memo && (
             <Card>
@@ -1662,9 +1664,6 @@ export default function CustomerDetailPanel({
               </div>
             </div>
 
-            <CustomerMeetingHistory customerId={String(customerId)} defaultOpen onBusyChange={setMeetingEditing}/>
-
-            {/* 通常メモと会議記録は別の保存元。会議記録を通常メモの削除操作へ混ぜない。 */}
             {/* タイムライン表示 */}
             {memos.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0px' }}>

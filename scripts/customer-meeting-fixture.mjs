@@ -10,7 +10,8 @@ export function createCustomerMeetingFixture({ logic, getCustomers }) {
   }))
   const latest = visitId => records.filter(record => record.visit_id === visitId).sort((a, b) => b.revision - a.revision)[0] || null
   const rowFor = (customer, visit, readonly) => {
-    const record = latest(visit.id)
+    const stored = latest(visit.id)
+    const record = stored && logic.normaliseMeetingRecord(stored)
     return { customer: snapshot(customer), visit, record, values: record?.values || logic.defaultMeetingValues(customer, visit), canEdit: !readonly }
   }
   const append = (customer, visit, values, requestId) => {
@@ -28,6 +29,7 @@ export function createCustomerMeetingFixture({ logic, getCustomers }) {
         records = []; fail = false; conflict = false
         const three = customers.find(customer => customer.id === '3'), four = customers.find(customer => customer.id === '4')
         const honshimei = customers.find(customer => customer.id === '1')
+        three.memo = '保存済みの通常の基本メモ'
         honshimei.visitRecords = [{ ...honshimei.visitRecords[0], id: '101', visit_date: '2026-11-02', nomination_status_at_visit: '本指名' }, { id: '102', visit_date: '2026-11-02', nomination_status_at_visit: '場内' }]
         three.visitRecords = [{ id: '301', visit_date: '2026-11-02', has_after: true, nomination_status_at_visit: '場内' }, { id: '302', visit_date: '2026-11-02', table_number: '7', visit_time: '23:00:00', nomination_status_at_visit: '場内' }, { id: '303', visit_date: '2026-11-02', nomination_status_at_visit: '本指名' }]
         four.visitRecords = [{ id: '401', visit_date: '2026-11-02', nomination_status_at_visit: '場内' }, { id: '402', visit_date: '2026-11-03', nomination_status_at_visit: '本指名' }]
@@ -36,6 +38,7 @@ export function createCustomerMeetingFixture({ logic, getCustomers }) {
         planned.visitRecords = [{ id: '701', visit_date: '2026-11-02', is_planned: true, nomination_status_at_visit: '場内' }]
         for (const customer of [three, four]) {
           const visit = visitsFor(customer)[0], values = logic.defaultMeetingValues(customer, visit)
+          delete values.regular_venues
           values.next_info = '次回の来店日程を確認する'; values.contact_content = 'お礼の連絡を送り、次回の予定を相談する'
           values.follow_period = '2週間'; values.meeting_amount = 128000; values.meeting_unit_price = 64000
           append(customer, visit, values, 'dddddddd-dddd-4ddd-8ddd-' + customer.id.padStart(12, '0'))
@@ -59,7 +62,7 @@ export function createCustomerMeetingFixture({ logic, getCustomers }) {
       if (url.pathname === '/api/customer-meetings/history') {
         const id = url.searchParams.get('customerId'), customer = customers.find(customer => customer.id === id)
         if (!customer) { json({ error: 'お客様が見つかりません' }, 404); return true }
-        const history = records.filter(record => record.customer_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.revision - a.revision)
+        const history = records.filter(record => record.customer_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.revision - a.revision).map(logic.normaliseMeetingRecord)
         const mayCreate = !readonly && customer.is_starred && ['場内', '本指名'].includes(customer.nomination_status)
         const rows = visitsFor(customer).filter(visit => !visit.is_planned && visit.visit_date <= '2026-11-05' && (mayCreate || latest(visit.id))).map(visit => rowFor(customer, visit, readonly))
         json({ customerId: id, records: history, rows, canEdit: !readonly }); return true
@@ -71,19 +74,19 @@ export function createCustomerMeetingFixture({ logic, getCustomers }) {
         const customer = customers.find(customer => customer.id === input.customerId), visit = customer && visitsFor(customer).find(visit => visit.id === input.visitId && !visit.is_planned)
         if (!visit || visit.visit_date !== input.expectedVisitDate) { json({ error: '来店情報が変更されています。入力内容は残しています' }, 409); return true }
         const duplicate = records.find(record => record.request_id === input.requestId)
-        if (duplicate) { json({ record: duplicate }); return true }
+        if (duplicate) { json({ record: logic.normaliseMeetingRecord(duplicate) }); return true }
         if (conflict) {
           conflict = false
           append(customer, visit, { ...(latest(visit.id)?.values || logic.defaultMeetingValues(customer, visit)), contact_content: '別の端末から保存された会議記録' }, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc')
         }
         if ((latest(visit.id)?.revision || 0) !== input.expectedRevision) { json({ error: '別の端末から記録が更新されました。入力内容を残して履歴を確認してください' }, 409); return true }
-        json({ record: append(customer, visit, input.values, input.requestId) }); return true
+        json({ record: logic.normaliseMeetingRecord(append(customer, visit, input.values, input.requestId)) }); return true
       }
       const date = url.searchParams.get('date'), castName = url.searchParams.get('castName') || ''
       const rows = customers.filter(customer => customer.is_starred && ['場内', '本指名'].includes(customer.nomination_status) && (!castName || customer.cast_name === castName)).flatMap(customer => {
         const visits = visitsFor(customer)
         const actualRows = visits.filter(visit => !visit.is_planned && visit.visit_date === date && visit.nomination_status_at_visit === '場内').map(visit => rowFor(customer, visit, readonly))
-        if (request.headers['x-customer-meeting-schema'] === '3' && customer.nomination_status === '場内' && customer.customer_rank !== '切れた' && customer.first_visit_date === date && !visits.some(visit => !visit.is_planned && visit.visit_date <= '2026-11-05')) return [logic.firstVisitMeetingRow(snapshot(customer), date)]
+        if (['3', '4'].includes(request.headers['x-customer-meeting-schema']) && customer.nomination_status === '場内' && customer.customer_rank !== '切れた' && customer.first_visit_date === date && !visits.some(visit => !visit.is_planned && visit.visit_date <= '2026-11-05')) return [logic.firstVisitMeetingRow(snapshot(customer), date)]
         return actualRows
       })
       json({ date, castName, rows, canEdit: !readonly }); return true

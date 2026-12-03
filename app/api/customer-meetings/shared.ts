@@ -4,15 +4,15 @@ import { fetchAllPaginated } from '@/lib/supabaseHelpers'
 import { MEETING_RECORD_COLUMNS, defaultMeetingValues, latestMeetingRecords, normaliseMeetingRecord, type CustomerMeetingCustomer, type CustomerMeetingVisit, type CustomerMeetingRecord, type CustomerMeetingRow, type CustomerMeetingValues, type CustomerMeetingListData, type CustomerMeetingHistoryData } from '@/lib/customerMeeting'
 
 export const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie, X-Customer-Meeting-Schema' }
-/** 旧JSの数値ID・17項目検証を維持し、応答のコピーだけを対応する形にする。 */
+/** 古い画面の項目検証と仮の来店IDの扱いを保つため、応答のコピーだけを変換する。 */
 export function meetingResponse(request: Request, data: CustomerMeetingListData | CustomerMeetingHistoryData | { record: CustomerMeetingRecord }) {
   const schema = request.headers.get('X-Customer-Meeting-Schema')
-  if (schema === '3') return NextResponse.json(data, { headers })
-  const compatible = 'rows' in data ? { ...data, rows: data.rows.filter(row => row.source !== 'first_visit') } : data
-  if (schema === '2') return NextResponse.json(compatible, { headers })
+  if (schema === '4') return NextResponse.json(data, { headers })
+  const compatible = schema !== '3' && 'rows' in data ? { ...data, rows: data.rows.filter(row => row.source !== 'first_visit') } : data
   const valuesForLegacy = (values: CustomerMeetingValues) => {
     const legacy: Partial<CustomerMeetingValues> = { ...values }
-    delete legacy.repeat
+    delete legacy.regular_venues
+    if (schema !== '2' && schema !== '3') delete legacy.repeat
     return legacy
   }
   const recordForLegacy = (record: CustomerMeetingRecord) => ({ ...record, values: valuesForLegacy(record.values) })

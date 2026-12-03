@@ -2,7 +2,7 @@ import type { Customer, CustomerVisit } from '@/types'
 
 export const MEETING_PRIORITIES = ['高', '中', '低'] as const
 export const MEETING_FOLLOW_PERIODS = ['1週間', '2週間', '1ヶ月', '2ヶ月', '未設定'] as const
-export const MEETING_TEXT_LIMITS = { table_number: 20, honshimei: 100, nomination_route: 500, after_place: 200, after_casts: 200, next_info: 4000, contact_content: 4000 } as const
+export const MEETING_TEXT_LIMITS = { table_number: 20, honshimei: 100, nomination_route: 500, after_place: 200, after_casts: 200, regular_venues: 500, next_info: 4000, contact_content: 4000 } as const
 export const MEETING_CUSTOMER_COLUMNS = 'id,customer_name,nickname,region,age_group,occupation,cast_name,nomination_status,is_starred,nomination_route,first_visit_date'
 export const MEETING_VISIT_COLUMNS = 'id,customer_id,visit_date,visit_time,table_number,party_size,has_after,is_planned,companion_honshimei'
 export const MEETING_RECORD_COLUMNS = 'id,customer_id,visit_id,visit_date,revision,created_at,actor_id,actor_name,customer_snapshot,has_after,values,request_id'
@@ -20,6 +20,7 @@ export interface CustomerMeetingValues {
   nomination_route: string
   after_place: string
   after_casts: string
+  regular_venues: string
   next_info: string
   contact_content: string
   follow_period: typeof MEETING_FOLLOW_PERIODS[number]
@@ -83,7 +84,7 @@ export function defaultMeetingValues(customer: CustomerMeetingCustomer, visit: C
     party_size: Number.isSafeInteger(visit.party_size) && visit.party_size >= 1 && visit.party_size <= 99 ? visit.party_size : null,
     honshimei: String(visit.companion_honshimei || '').slice(0, MEETING_TEXT_LIMITS.honshimei),
     nomination_route: String(customer.nomination_route || '').slice(0, MEETING_TEXT_LIMITS.nomination_route),
-    after_place: '', after_casts: '', next_info: '', contact_content: '', follow_period: '未設定',
+    after_place: '', after_casts: '', regular_venues: '', next_info: '', contact_content: '', follow_period: '未設定',
     thank_you: false, rally: false, action: false, repeat: false, meeting_amount: null, meeting_unit_price: null,
   }
 }
@@ -107,16 +108,24 @@ export function validMeetingListRow(value: unknown, date: string): value is Cust
   if (value.source !== 'first_visit' || visit.id !== 'first-visit:' + customerId || value.customer.first_visit_date !== date || value.customer.is_starred !== true || value.customer.nomination_status !== '場内' || value.canEdit !== false || value.record !== null || value.unavailableReason !== MEETING_FIRST_VISIT_REASON) return false
   if (visit.visit_time !== null || visit.table_number !== '' || visit.party_size !== 0 || visit.has_after !== false || visit.is_planned !== false || visit.companion_honshimei !== '') return false
   const defaults = defaultMeetingValues(value.customer as unknown as CustomerMeetingCustomer, visit as unknown as CustomerMeetingVisit)
-  return Object.entries(defaults).every(([key, expected]) => (value.values as Record<string, unknown>)[key] === expected)
+  const values: Record<string, unknown> = { regular_venues: '', ...value.values as Record<string, unknown> }
+  return Object.entries(defaults).every(([key, expected]) => values[key] === expected)
 }
-const valueKeys = new Set(['priority', 'in_time', 'out_time', 'table_number', 'party_size', 'honshimei', 'nomination_route', 'after_place', 'after_casts', 'next_info', 'contact_content', 'follow_period', 'thank_you', 'rally', 'action', 'repeat', 'meeting_amount', 'meeting_unit_price'])
+const valueKeys = new Set(['priority', 'in_time', 'out_time', 'table_number', 'party_size', 'honshimei', 'nomination_route', 'after_place', 'after_casts', 'regular_venues', 'next_info', 'contact_content', 'follow_period', 'thank_you', 'rally', 'action', 'repeat', 'meeting_amount', 'meeting_unit_price'])
+const optionalValueKeys = ['repeat', 'regular_venues'] as const
 function isObject(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
 export function validateMeetingValues(value: unknown): string | null {
-  // 導入前の17項目も受理する。未知の項目・repeat以外の欠落は従来どおり拒否する。
-  if (!isObject(value) || Object.keys(value).length !== valueKeys.size - (Object.hasOwn(value, 'repeat') ? 0 : 1) || Object.keys(value).some(key => !valueKeys.has(key))) return '会議入力の項目が不正です'
+  // 古い画面からの保存では、後から追加された項目が欠けることがある。
+  if (!isObject(value)) return '会議入力の項目が不正です'
+  const keys = Object.keys(value)
+  const missingOptional = optionalValueKeys.filter(key => !Object.hasOwn(value, key)).length
+  if (keys.length !== valueKeys.size - missingOptional || keys.some(key => !valueKeys.has(key))) return '会議入力の項目が不正です'
   if (!MEETING_PRIORITIES.includes(value.priority as CustomerMeetingValues['priority']) || !MEETING_FOLLOW_PERIODS.includes(value.follow_period as CustomerMeetingValues['follow_period'])) return '優先度または追いかけ期間を確認してください'
   for (const key of ['in_time', 'out_time']) if (value[key] !== null && (typeof value[key] !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value[key]))) return '時刻は時:分で入力してください'
-  for (const [key, max] of Object.entries(MEETING_TEXT_LIMITS)) if (typeof value[key] !== 'string' || value[key].length > max) return `入力が長すぎるか形式が不正です（${key}: ${max}文字まで）`
+  for (const [key, max] of Object.entries(MEETING_TEXT_LIMITS)) {
+    if (key === 'regular_venues' && !Object.hasOwn(value, key)) continue
+    if (typeof value[key] !== 'string' || value[key].length > max) return `入力が長すぎるか形式が不正です（${key}: ${max}文字まで）`
+  }
   if (value.party_size !== null && (!Number.isSafeInteger(value.party_size) || Number(value.party_size) < 1 || Number(value.party_size) > 99)) return '人数は1〜99名で入力してください'
   for (const key of ['meeting_amount', 'meeting_unit_price']) if (value[key] !== null && (!Number.isSafeInteger(value[key]) || Number(value[key]) < 0 || Number(value[key]) > 999999999)) return '会議用の金額は0〜999999999の整数で入力してください'
   for (const key of ['thank_you', 'rally', 'action']) if (typeof value[key] !== 'boolean') return '対応状況を確認してください'
@@ -140,5 +149,5 @@ export function normaliseMeetingRecord(record: CustomerMeetingRecord): CustomerM
   const error = validateMeetingValues(record.values)
   if (error) throw new Error(error)
   // 過去ログはDBで更新せず、表示・編集用のコピーだけに既定値を補完する。
-  return { ...record, customer_id: String(record.customer_id), visit_id: String(record.visit_id), customer_snapshot: { ...record.customer_snapshot, id: String(record.customer_snapshot.id) }, values: { ...record.values, repeat: record.values.repeat ?? false } }
+  return { ...record, customer_id: String(record.customer_id), visit_id: String(record.visit_id), customer_snapshot: { ...record.customer_snapshot, id: String(record.customer_snapshot.id) }, values: { ...record.values, repeat: record.values.repeat ?? false, regular_venues: record.values.regular_venues ?? '' } }
 }

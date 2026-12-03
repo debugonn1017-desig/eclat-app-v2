@@ -588,15 +588,28 @@ test('会議履歴は未記録の最新実来店を初期選択し、元デー�
   assert.notEqual(editor.props.row.values, rows[2].values)
   assert.equal(JSON.stringify(rows), original)
   editor.props.onSaved()
-  assert.match(state.notice, /メモ履歴へ反映/); assert.equal(state.editing, null)
+  assert.equal(state.notice, '会議記録を保存しました'); assert.equal(state.editing, null)
+  const personal = tree({ variant: 'details' })
+  assert.equal(personal.find(node => node.type === 'section').props['data-customer-meeting-details'], '1')
+  personal.find(node => node.type === 'button' && node.props.children === 'この来店分の詳細情報を入力').props.onClick()
+  const detailsEditor = tree({ variant: 'details' }).find(node => node.type === Editor)
+  assert.equal(detailsEditor.props.row.visit.id, '103'); assert.equal(detailsEditor.props.save, resource.save)
+  assert.equal(detailsEditor.props.variant, 'details')
+  detailsEditor.props.onSaved()
+  assert.equal(state.notice, '詳細情報を保存しました'); assert.equal(state.editing, null)
   resource.canEdit = false
   assert.equal(tree().some(node => node.type === 'select'), false)
   resource.canEdit = true; resource.ready = false; resource.error = '再取得してください'
   assert.equal(tree().some(node => node.type === 'select'), false)
   resource.ready = true; resource.error = ''
   assert.equal(tree({ disabled: true }).find(node => node.type === 'select').props.disabled, true)
-  const record = { id: 'record', visit_id: '103', visit_date: '2026-10-03', actor_name: '担当者', values: { ...rows[2].values, repeat: true }, created_at: '2026-10-04', customer_snapshot: customer }
+  const record = { id: 'record', visit_id: '103', visit_date: '2026-10-03', actor_name: '担当者', values: { ...rows[2].values, repeat: true, regular_venues: '架空の店舗' }, created_at: '2026-10-04', customer_snapshot: customer }
   const repeat = renderToStaticMarkup(React.createElement(loaded.CustomerMeetingRecordCard, { record }))
   assert.match(repeat, /リピート ☑ あり/)
   assert.match(renderToStaticMarkup(React.createElement(loaded.CustomerMeetingRecordCard, { record: { ...record, values: { ...record.values, repeat: false } } })), /リピート ☐ なし/)
+  assert.match(repeat, /普段よく飲みにいく店舗.*架空の店舗/)
+  const detailsRecord = renderToStaticMarkup(React.createElement(loaded.CustomerMeetingRecordCard, { record, variant: 'details', onEdit() {} }))
+  assert.match(detailsRecord, /来店分の詳細情報を編集/)
+  assert.match(detailsRecord, /普段よく飲みにいく店舗.*架空の店舗/)
+  assert.doesNotMatch(detailsRecord, /会議ログ|会議記録/)
 })

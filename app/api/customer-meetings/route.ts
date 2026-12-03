@@ -29,7 +29,8 @@ export async function GET(request: Request) {
     const records = await meetingRecordsForVisits(client, visits.map(visit => String(visit.id)))
     const rows = meetingRows(customers, visits, records, canEdit, true)
     // 旧JSは数値の来店IDのみ対応。新しい一覧に限り、実績を作らない初回来店日の候補を補う。
-    if (request.headers.get('X-Customer-Meeting-Schema') === '3' && customers.some(customer => customer.nomination_status === '場内' && customer.first_visit_date === date)) {
+    const schema = request.headers.get('X-Customer-Meeting-Schema')
+    if ((schema === '3' || schema === '4') && customers.some(customer => customer.nomination_status === '場内' && customer.first_visit_date === date)) {
       const initialIds = await fetchStaffStarInitialVisitCustomerIds(client, date, today)
       const actualCustomerIds = new Set(visits.map(visit => String(visit.customer_id)))
       rows.push(...customers.filter(customer => initialIds.has(String(customer.id)) && !actualCustomerIds.has(String(customer.id))).map(customer => firstVisitMeetingRow(customer, date)))

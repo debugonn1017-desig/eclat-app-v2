@@ -11,13 +11,15 @@ const logic = {}
 vm.runInThisContext(`(function(exports){${compile('lib/customerMeeting.ts')}\n})`)(logic)
 const migration = fs.readdirSync('supabase/migrations').find(file => file.endsWith('_v03154_customer_meetings.sql'))
 const repeatMigration = fs.readdirSync('supabase/migrations').find(file => file.endsWith('_v03156_customer_meeting_repeat.sql'))
+const venuesMigration = fs.readdirSync('supabase/migrations').find(file => file.endsWith('_customer_meeting_regular_venues.sql'))
 const ids = Object.fromEntries(['owner', 'cast', 'other', 'read', 'edit', 'inactive'].map(key => [key, randomUUID()]))
 const customer = { id: '1', customer_name: '会議のお客様', nickname: '', region: '福岡県', age_group: '40代前半', occupation: '会社員', cast_name: 'りな', nomination_status: '場内', is_starred: true, nomination_route: '紹介' }
 const visit = { id: '11', customer_id: '1', visit_date: '2026-11-02', visit_time: '20:30:00', table_number: 'P1', party_size: 2, has_after: true, is_planned: false, amount_spent: 50000, nomination_status_at_visit: '場内' }
-const values = logic.defaultMeetingValues(customer, visit)
+const values = logic.defaultMeetingValues(customer, visit); delete values.regular_venues
 const legacyValues = { ...values }; delete legacyValues.repeat
 const schema2Headers = { 'X-Customer-Meeting-Schema': '2' }
 const schema3Headers = { 'X-Customer-Meeting-Schema': '3' }
+const schema4Headers = { 'X-Customer-Meeting-Schema': '4' }
 const input = overrides => ({ customerId: '1', visitId: '11', expectedVisitDate: '2026-11-02', expectedRevision: 0, requestId: randomUUID(), values: { ...values, next_info: '次回の予定を確認' }, ...overrides })
 let db, first, sourceBefore, legacyRecord, recordsBeforeMigration, recordsAfterMigration, securityBeforeMigration, securityAfterMigration
 before(async () => {
@@ -128,7 +130,7 @@ test('会議保存は顧客・実来店・売上・既存メモを1列も書き�
 })
 test('全テキスト上限を日本語で満たしてもTS/DBの上限は一致する', async () => {
   const max = { ...values }
-  for (const [key, limit] of Object.entries(logic.MEETING_TEXT_LIMITS)) max[key] = 'あ'.repeat(limit)
+  for (const [key, limit] of Object.entries(logic.MEETING_TEXT_LIMITS)) if (key !== 'regular_venues') max[key] = 'あ'.repeat(limit)
   assert.equal(logic.validateMeetingValues(max), null)
   assert.equal((await as('cast', () => db.query('select customer_meeting_values_valid($1) as ok', [max]))).rows[0].ok, true)
 })
@@ -570,7 +572,7 @@ test('旧GET/PUTは全valuesが17項目で旧validatorを通り、旧保存はDB
   const modernSaved = (await modernSavedResponse.json()).record
   assert.equal(Object.keys(modernSaved.values).length, 18); assert.equal(modernSaved.values.repeat, false)
 })
-test('新hookはGET/PUTともschema3を要求し、旧形式入力へrepeatを勝手に補完しない', async () => {
+test('新hookはGET/PUTともschema4を要求し、旧形式入力へ追加項目を勝手に補完しない', async () => {
   const effects = [], calls = []
   const hooks = load('hooks/useCustomerMeeting.ts', {
     react: { useCallback: fn => fn, useEffect: effect => effects.push(effect), useRef: current => ({ current }), useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] },
@@ -592,11 +594,90 @@ test('新hookはGET/PUTともschema3を要求し、旧形式入力へrepeatを�
     await new Promise(resolve => setImmediate(resolve)); cleanup()
     await hooks.saveCustomerMeeting(input({ values: { ...legacyValues } }))
     assert.equal(calls.length, 2)
-    assert(calls.every(call => new Headers(call.options.headers).get('X-Customer-Meeting-Schema') === '3'))
+    assert(calls.every(call => new Headers(call.options.headers).get('X-Customer-Meeting-Schema') === '4'))
     assert.equal(calls[1].options.method, 'PUT')
     assert.equal(Object.hasOwn(JSON.parse(calls[1].options.body).values, 'repeat'), false)
+    assert.equal(Object.hasOwn(JSON.parse(calls[1].options.body).values, 'regular_venues'), false)
   } finally {
     globalThis.fetch = originalFetch
     if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow
   }
+})
+
+test('店舗欄の導入で既存履歴・参照元・権限を変更せず、17～19項目と最大文字数を検証する', async () => {
+  const beforeRecords = await recordSnapshot(), beforeSources = await sourceSnapshot(), beforeSecurity = await securitySnapshot()
+  await db.exec(fs.readFileSync('supabase/migrations/' + venuesMigration, 'utf8'))
+  assert.deepEqual(await recordSnapshot(), beforeRecords)
+  assert.deepEqual(await sourceSnapshot(), beforeSources)
+  assert.deepEqual(await securitySnapshot(), beforeSecurity)
+  assert.equal(logic.normaliseMeetingRecord(legacyRecord).values.regular_venues, '')
+  assert.equal(Object.hasOwn(legacyRecord.values, 'regular_venues'), false)
+  const direct = value => as('cast', () => db.query('select customer_meeting_values_valid($1) as ok', [value])).then(r => r.rows[0].ok)
+  const defaults = logic.defaultMeetingValues(customer, visit)
+  assert.equal(defaults.regular_venues, '')
+  const allAtLimit = { ...defaults }
+  for (const [key, limit] of Object.entries(logic.MEETING_TEXT_LIMITS)) allAtLimit[key] = 'あ'.repeat(limit)
+  for (const valid of [legacyValues, values, defaults, { ...legacyValues, regular_venues: '店A' }, allAtLimit]) {
+    assert.equal(logic.validateMeetingValues(valid), null)
+    assert.equal(await direct(valid), true)
+  }
+  const missing = { ...defaults }; delete missing.next_info
+  for (const invalid of [null, false, 7, [], missing, { ...defaults, unknown: false }, ...[null, false, 1, {}, [], 'あ'.repeat(501)].map(regular_venues => ({ ...defaults, regular_venues }))]) {
+    assert.ok(logic.validateMeetingValues(invalid))
+    assert.equal(await direct(invalid), false)
+  }
+  const verification = fs.readFileSync('supabase/verification/20261204_customer_meeting_regular_venues_verify.sql', 'utf8')
+  assert.doesNotMatch(verification, /\b(?:insert into|update public|delete from|create table|alter table)\b/i)
+  const checks = (await db.exec(verification))[0].rows
+  assert.equal(checks.length, 5)
+  for (const row of checks) assert.equal(row.ok, true, row.check_name)
+})
+
+test('店舗欄は同じ来店の版を使い、旧端末の訂正・再送で保持し、明示的な空欄だけで消せる', async () => {
+  const previous = (await read('cast', 5)).find(record => record.visit_id === 53)
+  assert.equal(Object.hasOwn(previous.values, 'regular_venues'), false)
+  const source = await sourceSnapshot()
+  const same = await save('cast', input({ customerId: '5', visitId: '53', expectedRevision: previous.revision, values: { ...previous.values, regular_venues: '' } }))
+  assert.equal(same.id, previous.id)
+  const payload = input({ customerId: '5', visitId: '53', expectedRevision: previous.revision, values: { ...previous.values, repeat: true, regular_venues: '店A\n店B' } })
+  const saved = await save('cast', payload)
+  assert.equal(saved.revision, previous.revision + 1)
+  assert.equal(saved.values.regular_venues, '店A\n店B')
+  assert.equal((await save('cast', payload)).id, saved.id)
+  await assert.rejects(save('cast', { ...payload, values: { ...payload.values, regular_venues: '' } }), /別の入力/)
+  await assert.rejects(save('cast', { ...payload, requestId: randomUUID() }), /変更されています/)
+  await assert.rejects(save('other', { ...payload, requestId: randomUUID(), expectedRevision: saved.revision }), /編集できません/)
+  const oldEdit = input({ customerId: '5', visitId: '53', expectedRevision: saved.revision, values: { ...legacyValues, next_info: '旧画面の訂正' } })
+  const updated = await save('cast', oldEdit)
+  assert.equal(updated.values.regular_venues, '店A\n店B'); assert.equal(updated.values.repeat, true)
+  assert.equal((await save('cast', oldEdit)).id, updated.id)
+  assert.equal((await save('cast', { ...oldEdit, values: { ...oldEdit.values, regular_venues: '店A\n店B', repeat: true } })).id, updated.id)
+  const cleared = await save('cast', input({ customerId: '5', visitId: '53', expectedRevision: updated.revision, values: { ...updated.values, regular_venues: '' } }))
+  assert.equal(cleared.revision, updated.revision + 1)
+  assert.equal(cleared.values.regular_venues, '')
+  assert.equal((await read('cast', 5)).find(record => record.id === saved.id).values.regular_venues, '店A\n店B')
+  assert.deepEqual(await sourceSnapshot(), source)
+})
+
+test('schema4の一覧と個別履歴は同一の店舗欄を返し、旧schemaのGET/PUTには店舗欄を含めない', async () => {
+  const record = historyRecord({ values: { ...values, repeat: true, regular_venues: '店A' } })
+  const f = apiFixture({ customers: [customer, { ...customer, id: '5', first_visit_date: '2026-11-02' }], visits: [visit], records: [record] })
+  const listUrl = 'https://example.test/api/customer-meetings?date=2026-11-02'
+  const historyUrl = 'https://example.test/api/customer-meetings/history?customerId=1'
+  for (const [schema, headers] of [[1, {}], [2, schema2Headers], [3, schema3Headers], [4, schema4Headers]]) {
+    const list = await f.list.GET(new Request(listUrl, { headers })).then(r => r.json())
+    const history = await f.history.GET(new Request(historyUrl, { headers })).then(r => r.json())
+    assert.deepEqual(list.rows.map(row => row.visit.id), schema >= 3 ? ['11', 'first-visit:5'] : ['11'])
+    if (schema === 4) assert.equal(list.rows[1].values.regular_venues, '')
+    const body = input({ values: { ...values, repeat: true, regular_venues: '店A' } })
+    const saveResponse = await f.list.PUT(new Request(listUrl, { method: 'PUT', headers, body: JSON.stringify(body) }))
+    assert.equal(saveResponse.status, 200)
+    const saveResult = await saveResponse.json()
+    for (const v of [list.rows[0].values, list.rows[0].record.values, history.rows[0].values, history.records[0].values, saveResult.record.values]) {
+      assert.equal(v.regular_venues, schema === 4 ? '店A' : undefined)
+      assert.equal(v.repeat, schema >= 2 ? true : undefined)
+    }
+  }
+  assert.equal(f.calls.find(call => call.rpc).args.p_values.regular_venues, '店A')
+  assert.equal(record.values.regular_venues, '店A')
 })
