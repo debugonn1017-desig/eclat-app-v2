@@ -51,21 +51,34 @@ export async function GET(request: NextRequest) {
       const cutoff = businessDateJST()
       const from = start < cutoff ? cutoff : start
       const plans: PlannedVisitCalendarItem[] = []
+      const groups = new Map<string, NonNullable<PlannedVisitCalendarItem['group']>>()
       let afterId = 0
       for (;;) {
         const { data, error } = await supabase.from('planned_visits')
-          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,memo,updated_at,customers!inner(customer_name,cast_name)')
+          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,memo,updated_at,group:planned_visit_groups!planned_visits_group_id_fkey(id,party_size),customers!inner(customer_name,cast_name)')
           .eq('status', '予定').gte('planned_date', from).lt('planned_date', end)
           .gt('id', afterId).order('id').limit(200)
         if (error) return NextResponse.json({ error: '来店予定を取得できませんでした' }, { status: 500 })
         if (!data.length) break
-        for (const { customers, customer_id, ...plan } of data) {
+        for (const { customers, customer_id, group, ...plan } of data) {
           const customer = Array.isArray(customers) ? customers[0] : customers
-          plans.push({
+          const item: PlannedVisitCalendarItem = {
             ...plan, customer_id: String(customer_id),
             customer_name: customer?.customer_name ?? '',
             cast_name: customer?.cast_name ?? '',
-          })
+          }
+          const shared = Array.isArray(group) ? group[0] : group
+          if (shared) {
+            const calendarGroup: NonNullable<PlannedVisitCalendarItem['group']> = groups.get(shared.id)
+              ?? { id: shared.id, party_size: shared.party_size, members: [] }
+            calendarGroup.members.push({
+              id: item.id, customer_id: item.customer_id, customer_name: item.customer_name,
+              cast_name: item.cast_name, has_douhan: item.has_douhan, memo: item.memo,
+            })
+            groups.set(shared.id, calendarGroup)
+            item.group = calendarGroup
+          }
+          plans.push(item)
         }
         afterId = data[data.length - 1].id
       }

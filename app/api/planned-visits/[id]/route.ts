@@ -89,6 +89,7 @@ async function patchFromCalendar(request: Request, id: string) {
     .eq('updated_at', expectedUpdatedAt)
     .eq('status', '予定')
     .is('visit_id', null)
+    .is('group_id', null)
     .gte('planned_date', cutoff)
     .select()
     .maybeSingle()

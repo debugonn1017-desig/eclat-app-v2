@@ -316,6 +316,28 @@
   overflow-wrap: anywhere;
 }
 
+.groupTotal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-size: var(--text-small, 12px);
+  color: var(--calendar-accent);
+}
+
+.groupMembers {
+  display: grid;
+  gap: 4px;
+  margin: 3px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groupMembers li + li {
+  border-block-start: 1px solid var(--calendar-border);
+  padding-block-start: 3px;
+}
+
 .douhan {
   padding: 0 4px;
   border-radius: 4px;

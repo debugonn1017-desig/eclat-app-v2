@@ -2,12 +2,26 @@ import { parseJSTDate, toJSTDateString } from '@/lib/dateUtils'
 import { validGoalMonth } from '@/lib/starCustomerGoals'
 import type { PlannedVisit } from '@/types'
 
+export type PlannedVisitCalendarGroup = {
+  id: string
+  party_size: number | null
+  members: {
+    id: number
+    customer_id: string
+    customer_name: string
+    cast_name: string
+    has_douhan: boolean | null
+    memo?: string | null
+  }[]
+}
+
 export type PlannedVisitCalendarItem = Pick<PlannedVisit,
   'id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'memo' | 'updated_at'
 > & {
   customer_id: string
   customer_name: string
   cast_name: string
+  group?: PlannedVisitCalendarGroup | null
 }
 
 export const calendarPlanFields = ['planned_date', 'planned_time', 'party_size', 'has_douhan', 'memo'] as const

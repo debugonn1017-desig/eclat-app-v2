@@ -33,7 +33,7 @@ function plan(id, overrides = {}) {
   return {
     id, customer_id: 500, cast_id: cast.id, planned_date: '2026-12-03',
     planned_time: '21:30', party_size: 2, has_douhan: true, memo: '予定のメモ', status: '予定',
-    visit_id: null, updated_at: initialVersion,
+    visit_id: null, group_id: null, updated_at: initialVersion,
     customers: { customer_name: 'テスト顧客', cast_name: '担当A' },
     ...overrides,
   }
@@ -72,9 +72,14 @@ function fixture({
         if (columns === 'customer_id, customers!inner(cast_name)') {
           fields = ['customer_id', 'customers']
         } else {
-          const [planFields, customerFields] = columns.split(',customers!inner(')
+          const [planFieldsWithGroup, customerFields] = columns.split(',customers!inner(')
+          const [planFields, groupFields] = planFieldsWithGroup.split(',group:')
           assert.equal(customerFields, 'customer_name,cast_name)')
           fields = [...planFields.split(','), 'customers']
+          if (groupFields) {
+            assert.equal(groupFields, 'planned_visit_groups!planned_visits_group_id_fkey(id,party_size)')
+            fields.push('group')
+          }
         }
         return this
       },
@@ -207,6 +212,24 @@ test('owner pages through more than 200 plans and applies the JST 04:00 cutover'
   assert.equal(afterResponse.status, 200)
   assert.deepEqual(await afterResponse.json(), [])
   assert.ok(rows.every(row => row.status === '予定'))
+})
+
+test('calendar group includes active members across pages and preserves each cast assignment', async () => {
+  const group = { id: '7cef0025-ecc1-4309-8c2e-aebc29208030', party_size: 4 }
+  const rows = Array.from({ length: 202 }, (_, index) => plan(index + 1))
+  Object.assign(rows[0], { group_id: group.id, group })
+  Object.assign(rows[200], {
+    group_id: group.id, group: [group], customer_id: 501, customers: { customer_name: '別のお客様', cast_name: '担当B' },
+  })
+  Object.assign(rows[201], { group_id: group.id, group, status: 'キャンセル' })
+  const response = await fixture({ rows }).read()
+  assert.equal(response.status, 200)
+  const data = await response.json()
+  assert.equal(data.length, 201)
+  assert.deepEqual(data[200].group, data[0].group)
+  assert.equal(data[0].group.party_size, 4)
+  assert.deepEqual(data[0].group.members.map(({ id, cast_name }) => [id, cast_name]), [[1, '担当A'], [201, '担当B']])
+  assert.equal(data[1].group, undefined)
 })
 
 test('cast accounts cannot open the calendar, even with a matching pending plan', async () => {

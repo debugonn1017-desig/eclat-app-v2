@@ -45,6 +45,10 @@ function clockTime(value: string | null): string | null {
   return `${match[1].padStart(2, '0')}:${match[2]}`
 }
 
+function isDouhan(plan: PlannedVisitCalendarItem) {
+  return plan.group?.members.some(member => member.has_douhan) ?? Boolean(plan.has_douhan)
+}
+
 export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter, onOpenCustomer, onAddPlan, onEditPlan, focusDate, revision }: Props) {
   const today = useJstToday()
   const businessDate = today ? businessDateJST() : null
@@ -97,7 +101,15 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
 
   const fetchedPlans = snapshot?.scope === scope ? snapshot.plans : undefined
   const plans = useMemo(() => {
-    return castFilter ? fetchedPlans?.filter(plan => plan.cast_name === castFilter) : fetchedPlans
+    if (!fetchedPlans) return undefined
+    const seenGroups = new Set<string>()
+    return fetchedPlans.filter(plan => {
+      if (castFilter && plan.cast_name !== castFilter) return false
+      if (!plan.group) return true
+      if (seenGroups.has(plan.group.id)) return false
+      seenGroups.add(plan.group.id)
+      return true
+    })
   }, [castFilter, fetchedPlans])
   const loading = snapshot?.requestKey !== requestKey
   const error = snapshot?.requestKey === requestKey ? snapshot.error : undefined
@@ -122,7 +134,7 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
     }
     for (const day of byDate.values()) {
       day.sort((left, right) =>
-        Number(Boolean(right.has_douhan)) - Number(Boolean(left.has_douhan))
+        Number(isDouhan(right)) - Number(isDouhan(left))
         || (clockTime(left.planned_time) ?? '99:99').localeCompare(clockTime(right.planned_time) ?? '99:99')
         || left.cast_name.localeCompare(right.cast_name, 'ja')
         || left.id - right.id)
@@ -183,29 +195,49 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
         {dayPlans.map(plan => {
           const time = clockTime(plan.planned_time)
           const customerName = plan.customer_name || '名前未登録'
+          const group = plan.group
+          const douhan = isDouhan(plan)
           return (
-            <li key={plan.id} className={styles.plan} data-planned-visit-id={plan.id} data-douhan={Boolean(plan.has_douhan)}>
+            <li key={group?.id ?? plan.id} className={styles.plan} data-planned-visit-id={plan.id} data-planned-visit-group={group?.id} data-douhan={douhan}>
               <div className={styles.planLabels}>
                 {time
                   ? <time className={styles.time} dateTime={`${date}T${time}`}>{time}</time>
                   : <span className={styles.unknownTime}>時刻未定</span>}
-                {plan.has_douhan && <span className={styles.douhan}>同伴</span>}
+                {douhan && <span className={styles.douhan}>同伴</span>}
               </div>
               <div className={styles.planDetails}>
-                <button type="button" className={styles.customer} onClick={() => onOpenCustomer(plan.customer_id)}>
-                  {customerName}
-                </button>
-                <div className={styles.meta}>
-                  <span>{plan.cast_name || '担当未設定'}</span>
-                  <span>{plan.party_size == null ? '人数未定' : `${plan.party_size}名`}</span>
-                </div>
-                {plan.memo?.trim() && <p className={styles.memo}>{plan.memo}</p>}
+                {group ? <>
+                  <div className={styles.groupTotal}>
+                    <span>同じ組</span>
+                    <strong>{group.party_size == null ? '合計人数未定' : `合計${group.party_size}名`}</strong>
+                  </div>
+                  <ul className={styles.groupMembers}>
+                    {group.members.map(member => (
+                      <li key={member.id}>
+                        <button type="button" className={styles.customer} onClick={() => onOpenCustomer(member.customer_id)}>
+                          {member.customer_name || '名前未登録'}
+                        </button>
+                        <div className={styles.meta}>{member.cast_name || '担当未設定'}</div>
+                        {member.memo?.trim() && <p className={styles.memo}>{member.memo}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </> : <>
+                  <button type="button" className={styles.customer} onClick={() => onOpenCustomer(plan.customer_id)}>
+                    {customerName}
+                  </button>
+                  <div className={styles.meta}>
+                    <span>{plan.cast_name || '担当未設定'}</span>
+                    <span>{plan.party_size == null ? '人数未定' : `${plan.party_size}名`}</span>
+                  </div>
+                  {plan.memo?.trim() && <p className={styles.memo}>{plan.memo}</p>}
+                </>}
               </div>
               {onEditPlan && canChangePlan && (
                 <button
                   type="button"
                   className={styles.editButton}
-                  aria-label={`${customerName}の来店予定を編集`}
+                  aria-label={group ? `${customerName}と同じ組の来店予定を編集` : `${customerName}の来店予定を編集`}
                   onClick={() => {
                     if (date >= businessDateJST()) onEditPlan(plan)
                     else reload()

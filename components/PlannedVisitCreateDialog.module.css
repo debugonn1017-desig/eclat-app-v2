@@ -57,11 +57,14 @@
   overflow-wrap: anywhere;
 }
 
-.searchFeedback .selection {
+.selection {
+  min-width: 0;
+  margin: 0;
   padding: 7px 9px;
   border: 1px solid var(--goal-border);
   border-radius: 7px;
   background: #fff4f8;
+  overflow-wrap: anywhere;
 }
 
 .selection strong {
@@ -70,6 +73,92 @@
 
 .selection small {
   display: block;
+}
+
+.picker,
+.quickRegistration,
+.additionalPerson {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.pickerStatus {
+  margin: 0;
+  color: var(--text-muted, #6d5b66);
+}
+
+.quickRegistration,
+.additionalPerson {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--goal-border);
+  border-radius: 8px;
+}
+
+.additionalPerson legend {
+  padding: 0 4px;
+  font-weight: 650;
+}
+
+.selectedCustomer,
+.pickerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.selectedCustomer .selection {
+  flex: 1 1 115px;
+}
+
+.form .inlineAction {
+  justify-self: start;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--goal-border);
+  border-radius: 8px;
+  background: white;
+  color: #9d274d;
+  font: inherit;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.customerSearch > .inlineAction {
+  margin-top: 6px;
+}
+
+.form .inlineAction:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.attendeesList {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--goal-border);
+  border-radius: 8px;
+  background: #fff4f8;
+  list-style: none;
+}
+
+.attendeesList li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  overflow-wrap: anywhere;
+}
+
+.attendeesList span {
+  color: var(--text-muted, #6d5b66);
+  font-size: 12px;
 }
 
 .results {
