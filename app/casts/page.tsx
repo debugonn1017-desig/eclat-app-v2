@@ -73,12 +73,14 @@ export default function CastsPage() {
   type MeLink = {
     castSelfId: string | null      // cast 本人なら自分の id (= profile.id)、それ以外は null
     isAdmin: boolean               // 退店キャスト一覧は黒服・オーナーだけ
+    canSeeUnclassified: boolean
     canSeePerformance: boolean     // /admin/performance 入場可能 = owner OR KPI.閲覧
     canSeeEvaluation: boolean      // /admin/cast-evaluation 入場可能 = owner OR KPI.詳細分析
   }
   const [meLink, setMeLink] = useState<MeLink>({
     castSelfId: null,
     isAdmin: false,
+    canSeeUnclassified: false,
     canSeePerformance: false,
     canSeeEvaluation: false,
   })
@@ -90,6 +92,7 @@ export default function CastsPage() {
         setMeLink({
           castSelfId: me.id,
           isAdmin: false,
+          canSeeUnclassified: false,
           canSeePerformance: false,
           canSeeEvaluation: false,
         })
@@ -97,11 +100,15 @@ export default function CastsPage() {
         setMeLink({
           castSelfId: null,
           isAdmin: true,
+          canSeeUnclassified: me.is_owner === true || me.permissions?.['顧客.閲覧'] === true,
           canSeePerformance:
             me.is_owner === true || me.permissions?.['KPI.閲覧'] === true,
           canSeeEvaluation:
             me.is_owner === true || me.permissions?.['KPI.詳細分析'] === true,
         })
+        if (new URLSearchParams(window.location.search).get('tab') === 'customerStaff') {
+          setListMode('customerStaff')
+        }
       }
     }
     check()
@@ -584,6 +591,21 @@ export default function CastsPage() {
             <div style={{ marginBottom: 20 }}>
               <TierSectionHeader tier="お客様担当" count={customerStaff.length} />
               <div style={{ margin: '0 18px', border: `1px solid ${C.border}`, borderBottom: 'none' }}>
+                {meLink.canSeeUnclassified && (
+                  <Link href="/casts/customer-staff/unclassified" prefetch={false} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+                    padding: '14px 18px', background: C.white, borderBottom: `1px solid ${C.border}`,
+                    color: C.dark, textDecoration: 'none',
+                  }}>
+                    <span>
+                      <strong style={{ display: 'block', fontSize: 15 }}>未分類</strong>
+                      <span style={{ display: 'block', marginTop: 3, fontSize: 'var(--text-small, 12px)', color: C.dark2 }}>
+                        切れたお客様の担当を振り分け
+                      </span>
+                    </span>
+                    <span aria-hidden="true" style={{ fontSize: 16, color: C.pinkMuted }}>›</span>
+                  </Link>
+                )}
                 {customerStaff.map(staff => <CustomerStaffListItem key={staff.id} staff={staff} />)}
               </div>
               <p style={{ margin: '10px 20px 0', fontSize: 11, lineHeight: 1.7, color: C.pinkMuted }}>
