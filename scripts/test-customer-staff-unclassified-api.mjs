@@ -31,13 +31,16 @@ const assignment = { customer_id: '91', staff_id: furukawa }
 const page = { targets, customers: [customer], total_count: 36, next_cursor: '91' }
 const endpoint = 'https://eclat.test/api/customer-staff/unclassified'
 const customerStaff = load('lib/customerStaff.ts')
+const common = load('app/api/customer-staff/unclassified/common.ts', {
+  'next/server': { NextResponse: Response },
+  '@/lib/customerStaff': customerStaff,
+})
 
 function fixture({ profile = { role: 'admin', is_owner: false }, view = true, edit = true, rpcError = null, rpcData } = {}) {
   const calls = []
   const permissions = []
   const route = load('app/api/customer-staff/unclassified/route.ts', {
-    'next/server': { NextResponse: Response },
-    '@/lib/customerStaff': customerStaff,
+    './common': common,
     '@/lib/auth': {
       async requirePermission(permission) {
         permissions.push(permission)

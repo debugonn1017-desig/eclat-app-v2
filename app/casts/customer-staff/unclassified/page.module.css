@@ -1,4 +1,5 @@
 .page {
+  --queue-header-height: 88px;
   min-height: 100vh;
   padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   background: var(--queue-bg);
@@ -97,6 +98,130 @@
   cursor: default;
 }
 
+.bulkPanel {
+  position: sticky;
+  z-index: 10;
+  top: calc(var(--queue-header-height) + env(safe-area-inset-top, 0px));
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 4px 0;
+  background: var(--queue-bg);
+}
+
+.bulkToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 9px;
+  border: 1px solid var(--queue-border);
+  border-radius: 10px;
+  background: var(--queue-panel);
+}
+
+.selectionControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.selectShown,
+.rowSelect {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.selectShown {
+  min-height: 44px;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.rowSelect {
+  width: 38px;
+  min-height: 44px;
+  flex: 0 0 auto;
+  justify-content: center;
+}
+
+.selectionControls input,
+.rowSelect input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--queue-accent);
+  cursor: inherit;
+}
+
+.selectShown:has(input:disabled),
+.rowSelect:has(input:disabled) {
+  cursor: default;
+  opacity: .65;
+}
+
+.selectionCount { color: var(--queue-accent); }
+.selectionCount span { color: var(--queue-muted); }
+
+.clearSelection {
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--queue-muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.clearSelection:disabled { opacity: .55; cursor: default; }
+
+.bulkActions,
+.dialogActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bulkActions:empty { display: none; }
+
+.bulkButton {
+  composes: button;
+  border-color: var(--queue-accent);
+  background: var(--queue-accent);
+  color: var(--queue-panel);
+}
+
+.bulkPending {
+  margin: 0;
+  padding: 5px 9px;
+  color: var(--queue-muted);
+  font-size: 13px;
+}
+
+.bulkDialog {
+  width: min(420px, calc(100% - 26px));
+  max-height: calc(100% - 26px);
+  padding: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--queue-border);
+  border-radius: 13px;
+  background: var(--queue-panel);
+  color: var(--queue-ink);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 16%);
+}
+
+.bulkDialog::backdrop { background: rgb(28 17 25 / 40%); }
+.bulkDialog form { padding: 16px; }
+.bulkDialog h2 { margin: 0; font-size: 17px; }
+.bulkDialog p { margin: 12px 0 16px; font-size: 14px; line-height: 1.55; }
+.bulkDialog p span { display: block; color: var(--queue-muted); }
+
 .page :is(a, button, input):focus-visible {
   outline: 2px solid var(--queue-accent);
   outline-offset: 2px;
@@ -138,6 +263,18 @@
   border: 1px solid var(--queue-border);
   border-radius: 11px;
   background: var(--queue-panel);
+}
+
+.card[data-selected='true'] {
+  border-color: var(--queue-accent);
+  background: var(--queue-accent-bg);
+}
+
+.customerDetails {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .customer { min-width: 0; }
@@ -207,4 +344,9 @@
 
 @media (max-width: 560px) {
   .card { grid-template-columns: minmax(0, 1fr); }
+  .bulkActions { width: 100%; }
+}
+
+@media (max-height: 450px) {
+  .bulkPanel { position: static; }
 }
