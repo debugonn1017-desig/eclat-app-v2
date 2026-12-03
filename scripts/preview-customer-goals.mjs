@@ -24,6 +24,10 @@ function compileFixtureModule(file, dependencies = {}) {
 }
 const fixtureGoalLogic = compileFixtureModule('lib/starCustomerGoals.ts')
 const fixtureManagement = compileFixtureModule('lib/customerGoalManagement.ts')
+const managementPeriod = fixtureManagement.customerGoalExtractionPeriod('2026-11-03')
+const managementEligible = customer => customer && fixtureManagement.customerGoalManagementCandidate(customer)
+  && (customer.is_starred || customer.visitRecords.some(visit => visit.is_planned !== true
+    && visit.visit_date >= managementPeriod.periodStart && visit.visit_date <= managementPeriod.periodEnd))
 const fixtureMeetingLogic = compileFixtureModule('lib/customerMeeting.ts')
 const fixtureFollowUpLogic = compileFixtureModule('lib/starFollowUpDate.ts')
 const fixtureStarLogic = compileFixtureModule('lib/starredCustomers.ts', { '@/lib/starCustomerGoals': fixtureGoalLogic, './starCustomerGoals': fixtureGoalLogic, '@/lib/starFollowUpDate': fixtureFollowUpLogic, './starFollowUpDate': fixtureFollowUpLogic })
@@ -243,20 +247,19 @@ createServer(async (request, response) => {
     if (fail) { json({ error: '架空の通信エラー' }, 503); return }
     const month = url.searchParams.get('month')
     const cast = fixtureCasts.find(c => c.id === url.searchParams.get('castId'))
-    const period = fixtureManagement.customerGoalExtractionPeriod('2026-11-03')
-    const rows = customers.filter(c => c.cast_name === cast?.cast_name && fixtureManagement.customerGoalManagementCandidate(c)
-      && c.visitRecords?.some(v => !v.is_planned && v.visit_date >= period.periodStart && v.visit_date <= period.periodEnd)).map(customer => ({
-      customer, goal: goals.get(`${month}:${customer.id}`) ?? null, lastVisit: customer.lastVisit,
+    const rows = customers.filter(c => c.cast_name === cast?.cast_name && managementEligible(c)).map(customer => ({
+      customer, goal: goals.get(`${month}:${customer.id}`) ?? null, lastVisit: customer.lastVisit ?? null,
       totalSales: customer.total, totalVisits: customer.count, averageSale: customer.average,
-      visits: customer.visitRecords.filter(v => !v.is_planned && v.visit_date.startsWith(month)).map((v, index) => ({
+      visits: customer.visitRecords.filter(v => v.is_planned !== true && v.visit_date.startsWith(month) && v.visit_date <= managementPeriod.periodEnd).map((v, index) => ({
         ...v, id: `visit-${customer.id}-${index}`, customer_id: customer.id, amount_spent: customer.id === '1' ? 120000 : 0, memo: null })),
       eventEligible: eventEligibleIds.has(customer.id),
     }))
-    json({ month, rows, canEdit: !readonly, ...period }); return
+    json({ month, rows, canEdit: !readonly, ...managementPeriod }); return
   }
   if (url.pathname === '/api/customer-goals/management' && request.method === 'PATCH') {
     if (readonly) { json({ error: '閲覧のみ' }, 403); return }
     const { customerId, eventEligible } = await body()
+    if (!managementEligible(customers.find(c => c.id === customerId))) { json({ error: '表示対象から外れています' }, 409); return }
     if (eventEligible) eventEligibleIds.add(customerId); else eventEligibleIds.delete(customerId)
     json({ eventEligible }); return
   }
@@ -273,7 +276,7 @@ createServer(async (request, response) => {
     const assigned = fixtureCasts.find(cast => cast.cast_name === customers.find(c => c.id === b.customerId)?.cast_name)
     if (!assigned || b.castId !== assigned.id) { json({ error: '担当のキャストIDが一致しません' }, 403); return }
     const customer = customers.find(c => c.id === b.customerId)
-    const eligible = url.pathname.endsWith('/management') ? customer && fixtureManagement.customerGoalManagementCandidate(customer) : customer?.is_starred
+    const eligible = url.pathname.endsWith('/management') ? managementEligible(customer) : customer?.is_starred
     if (!eligible) { json({ error: '⭐️が解除されています。入力を控えて一覧を更新してください' }, 409); return }
     if (conflict || (initial?.revision || 0) !== b.expectedRevision) { conflict = false; json({ error: '別のスタッフが保存しました。入力を控えて最新を再取得してください。' }, 409); return }
     const goal = { cast_id: b.castId, customer_id: Number(b.customerId), month: b.month + '-01', target_sales: b.targetSales, target_visits: b.targetVisits, note: b.note, revision: (initial?.revision || 0) + 1, updated_at: new Date().toISOString() }

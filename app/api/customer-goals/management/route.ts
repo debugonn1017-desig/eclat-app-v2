@@ -24,7 +24,7 @@ const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
 const VISIT_COLUMNS = 'id,customer_id,visit_date,visit_time,amount_spent,party_size,has_douhan,has_after,nomination_status_at_visit,table_number,memo,companion_honshimei,companion_banai'
 const CUSTOMER_BATCH_SIZE = 200
 type ManagementSession = Awaited<ReturnType<typeof managementSession>>
-type Metrics = { customer_id: string | number; last_visit: string; total_sales: number | string; total_visits: number | string }
+type Metrics = { customer_id: string | number; last_visit: string | null; total_sales: number | string; total_visits: number | string }
 type EventEligibility = { customer_id: string | number; event_eligible: boolean }
 
 async function managementSession(castId: string, write = false) {
@@ -54,6 +54,7 @@ async function assertEligibleCustomer({ client, cast }: ManagementSession, custo
   if (error) throw error
   if (!customer) throw new StarLogError('担当が変更されたか、お客様を編集できません', 403)
   if (!customerGoalManagementCandidate(customer)) throw new StarLogError('表示対象から外れています。一覧を更新してください', 409)
+  if (customer.is_starred === true) return
   const { data: recent, error: recentError } = await client.rpc('customer_goal_management_has_recent_visit', { p_customer_id: customerId })
   if (recentError) throw recentError
   if (!recent) throw new StarLogError('抽出期間内の来店がありません。一覧を更新してください', 409)
@@ -118,7 +119,8 @@ export async function GET(request: Request) {
         rows.push({
           customer,
           goal: goalsById.get(id) ?? null,
-          lastVisit: metric.last_visit,
+          // Keep the date field a string for older clients with this page already open.
+          lastVisit: metric.last_visit ?? '',
           totalSales,
           totalVisits,
           averageSale: totalVisits ? Math.round(totalSales / totalVisits) : 0,

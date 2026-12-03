@@ -11,6 +11,13 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const errors = []
 const managementTab = page => page.getByRole('button', { name: '目標・実績管理', exact: true })
 const showLegacyAll = page => page.getByRole('button', { name: /⭐️全員表示/ }).click()
+const noVisitId = '56'
+async function seedNoVisitCustomer(page) {
+  const response = await page.request.put(`${origin}/fixture/customers/${noVisitId}`, {
+    data: { lastVisit: null, visitRecords: [], total: 0, count: 0, average: 0 },
+  })
+  assert.ok(response.ok())
+}
 async function checkDefaultManagement(page, device) {
   const management = page.locator('[data-customer-goal-management]')
   await page.locator(`[data-customer-goal-management][data-display="${device}"]`).waitFor()
@@ -32,9 +39,35 @@ try {
     sessionStorage.setItem('eclat:customer-goal-management:groups:11111111-1111-4111-8111-111111111111', '[]')
   })
   await desktop.request.get(origin + '/fixture/reset')
+  await seedNoVisitCustomer(desktop)
   await desktop.goto(origin)
   await checkDefaultManagement(desktop, 'desktop')
   const sheet = desktop.getByRole('table', { name: /お客様別目標・実績/ })
+  const noVisitRow = sheet.locator(`[data-customer-id="${noVisitId}"]`)
+  await noVisitRow.waitFor()
+  assert.deepEqual(await noVisitRow.getByRole('cell').allTextContents().then(cells => cells.slice(2, 5)), ['—', '¥0', '¥0'])
+  assert.equal(await noVisitRow.getByRole('button', { name: /の売上実績$/ }).textContent(), '¥0')
+  assert.equal(await noVisitRow.getByRole('button', { name: /の来店実績$/ }).textContent(), '0回')
+  await noVisitRow.getByRole('button', { name: /の目標売上・予定$/ }).click()
+  const noVisitEditor = desktop.getByRole('dialog', { name: 'お客様56 · 目標と予定' })
+  await noVisitEditor.getByLabel('目標売上（円）').fill('10000')
+  await noVisitEditor.getByRole('button', { name: '目標を保存' }).click()
+  await noVisitEditor.getByText('目標を保存しました').waitFor()
+  await desktop.keyboard.press('Escape')
+  await noVisitEditor.waitFor({ state: 'hidden' })
+  assert.equal(await noVisitRow.getByRole('button', { name: /の目標売上・予定$/ }).textContent(), '¥10,000')
+  await desktop.evaluate(id => {
+    window.print = () => {
+      const row = document.querySelector(`[data-customer-goal-management-print-report] [data-report-customer="${id}"]`)
+      document.body.dataset.printNoVisit = JSON.stringify(row && [...row.cells].slice(2, 5).map(cell => cell.textContent))
+    }
+  }, noVisitId)
+  await desktop.getByRole('button', { name: '印刷', exact: true }).click()
+  await desktop.waitForFunction(() => document.body.dataset.printNoVisit)
+  assert.deepEqual(await desktop.locator('body').getAttribute('data-print-no-visit').then(JSON.parse), ['—', '¥0', '¥0'])
+  const goalDownload = desktop.waitForEvent('download')
+  await desktop.getByRole('button', { name: 'PDF保存', exact: true }).click()
+  assert.match((await goalDownload).suggestedFilename(), /目標実績管理\.pdf$/)
   const noGoalRow = sheet.locator('[data-customer-id="6"]')
   const addWithoutGoal = noGoalRow.getByRole('button', { name: '小林さん 2回目の来店予定を登録' })
   await addWithoutGoal.waitFor()
@@ -62,8 +95,12 @@ try {
   page.on('request', request => { if (request.url().includes('/api/customer-goals/history?')) historyRequests++ })
   page.on('pageerror', e => errors.push(e.message))
   await page.request.get(origin + '/fixture/reset')
+  await seedNoVisitCustomer(page)
   await page.goto(origin)
   await checkDefaultManagement(page, 'mobile')
+  const noVisitCard = page.locator(`[data-customer-goal-management] [data-customer-id="${noVisitId}"]`)
+  await noVisitCard.waitFor()
+  assert.match(await noVisitCard.innerText(), /最終 —[\s\S]*売上目標 \/ 実績[\s\S]*\/ ¥0[\s\S]*来店目標 \/ 実績[\s\S]*\/ 0回/)
   await showLegacyAll(page)
   await page.waitForFunction(() => document.querySelectorAll('[data-customer-id]').length === 56)
   await page.getByRole('button', { name: 'PDF保存', exact: true }).waitFor({ state: 'visible' })

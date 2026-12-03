@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Customer, PlannedVisit } from '@/types'
-import { customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
+import { compareCustomerGoalManagementRows, customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
 import { goalDifference, validGoalMonth, type CustomerGoalInput } from '@/lib/starCustomerGoals'
 import { getMonthEndDateJST, todayJST } from '@/lib/dateUtils'
 import { useCustomerCardGesture } from '@/hooks/useCustomerCardGesture'
@@ -60,11 +60,6 @@ const widths = [82, 154, 72, 92, 84, 88, 48, 88, 48, 92, 55, 20, 76, 84, 76, 84,
 const sheetWidth = widths.reduce((total, width) => total + width, 0)
 
 const msg = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
-
-function compareRows(a: CustomerGoalManagementRow, b: CustomerGoalManagementRow) {
-  return Number(b.customer.nomination_status === '本指名') - Number(a.customer.nomination_status === '本指名')
-    || b.lastVisit.localeCompare(a.lastVisit) || nameOf(a.customer).localeCompare(nameOf(b.customer), 'ja')
-}
 
 function sortedPlans(plans: readonly PlannedVisit[]) {
   return plans.filter(plan => plan.status === '予定').sort((a, b) =>
@@ -221,7 +216,7 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
   const planStart = today.startsWith(p.month) || today > end ? today : `${p.month}-01`
   const mayAddPlan = mayEditPlans && planStart <= end
   const groups = useMemo(() => GOAL_MANAGEMENT_REGIONS.map(region => ({
-    region, rows: p.rows.filter(row => customerGoalManagementRegion(row.customer) === region).sort(compareRows),
+    region, rows: p.rows.filter(row => customerGoalManagementRegion(row.customer) === region).sort(compareCustomerGoalManagementRows),
   })), [p.rows])
   const planByCustomer = useMemo(() => {
     const map = new Map<string, PlannedVisit[]>()
@@ -337,7 +332,7 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
   return <section ref={rootRef} className={styles.root} data-customer-goal-management data-display={device}
     style={{ '--mg-scale': activeZoom / 100, '--mg-sheet-width': `${sheetWidth}px`, '--mg-region-width': `${widths[0]}px` } as CSSProperties}>
     <div className={styles.heading}>
-      <div><h2>{p.castName}の目標・実績管理</h2><p>{period ? `抽出期間 ${period}の実来店` : '当月・先月・先々月の実来店'} · {p.rows.length}名</p></div>
+      <div><h2>{p.castName}の目標・実績管理</h2><p>{period ? `抽出期間 ${period}の実来店` : '当月・先月・先々月の実来店'} · ⭐️付きは期間外も表示 · {p.rows.length}名</p></div>
       <div className={styles.controls}>
         <label>対象月 <input type="month" aria-label="目標・実績管理の対象月" value={p.month} min="2000-01" max="2199-12"
           disabled={disabled || modalBusy} onChange={e => { if (validGoalMonth(e.target.value)) p.setMonth(e.target.value) }}/></label>

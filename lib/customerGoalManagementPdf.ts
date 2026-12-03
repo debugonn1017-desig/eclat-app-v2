@@ -1,5 +1,5 @@
 import { encodeImagePdf, goalReportNoteParts, goalYen } from '@/lib/customerGoalsPdf'
-import { customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow } from '@/lib/customerGoalManagement'
+import { compareCustomerGoalManagementRows, customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow } from '@/lib/customerGoalManagement'
 import type { PlannedVisit } from '@/types'
 
 export type CustomerGoalManagementReportSource = {
@@ -33,8 +33,8 @@ export const managementReportFractions = managementReportColumns.map(([, width])
 const missing = '—'
 const visitsLabel = (value: number) => `${value}回`
 const date = (value: string) => value.slice(0, 10).replaceAll('-', '/')
-const shortDate = (value: string) => {
-  const match = /^\d{4}-(\d{2})-(\d{2})/.exec(value)
+const shortDate = (value: string | null) => {
+  const match = /^\d{4}-(\d{2})-(\d{2})/.exec(value ?? '')
   return match ? `${Number(match[1])}/${Number(match[2])}` : missing
 }
 const cell = (text: string | string[] = [], align?: ReportCell['align'], strong?: boolean): ReportCell =>
@@ -61,8 +61,7 @@ export function makeCustomerGoalManagementReport(source: CustomerGoalManagementR
     entries.sort((a, b) => a.planned_date.localeCompare(b.planned_date) ||
       (a.planned_time || '').localeCompare(b.planned_time || '') || a.id - b.id)
   }
-  const rows = [...source.rows].sort((a,b) => Number(b.customer.nomination_status === '本指名') - Number(a.customer.nomination_status === '本指名') ||
-    b.lastVisit.localeCompare(a.lastVisit) || a.customer.customer_name.localeCompare(b.customer.customer_name, 'ja'))
+  const rows = [...source.rows].sort(compareCustomerGoalManagementRows)
   for (const row of rows) {
     const customer = row.customer, id = String(customer.id)
     const region = customer.region?.trim() || '未設定'
@@ -104,7 +103,7 @@ export function makeCustomerGoalManagementReport(source: CustomerGoalManagementR
     }
   }
   return {
-    meta: `担当 ${source.castName}　｜　対象月 ${source.month.replace('-', '年')}月　｜　抽出期間 ${date(source.periodStart)}〜${date(source.periodEnd)}　｜　${source.rows.length}名`,
+    meta: `担当 ${source.castName}　｜　対象月 ${source.month.replace('-', '年')}月　｜　抽出期間 ${date(source.periodStart)}〜${date(source.periodEnd)}（★付きは期間外も表示）　｜　${source.rows.length}名`,
     groups: categories.flatMap(title => counts[title] ? [{ title, count: counts[title], rows: groupRows[title] }] : []),
   }
 }

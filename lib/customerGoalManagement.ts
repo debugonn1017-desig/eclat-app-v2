@@ -10,7 +10,7 @@ export type GoalManagementVisit = Pick<CustomerVisit,
 export type CustomerGoalManagementRow = {
   customer: Customer
   goal: CustomerMonthlyGoal | null
-  lastVisit: string
+  lastVisit: string | null
   totalSales: number
   totalVisits: number
   averageSale: number
@@ -39,6 +39,13 @@ export function customerGoalManagementCandidate(customer: Pick<Customer, 'custom
   if (customer.customer_rank === '切れた') return false
   return customer.nomination_status === '本指名'
     || (customer.nomination_status === '場内' && customer.is_starred === true && customerGoalManagementRegion(customer) !== '未設定')
+}
+
+export function compareCustomerGoalManagementRows(a: CustomerGoalManagementRow, b: CustomerGoalManagementRow) {
+  const nameA = a.customer.customer_name || a.customer.nickname || ''
+  const nameB = b.customer.customer_name || b.customer.nickname || ''
+  return Number(b.customer.nomination_status === '本指名') - Number(a.customer.nomination_status === '本指名')
+    || (b.lastVisit ?? '').localeCompare(a.lastVisit ?? '') || nameA.localeCompare(nameB, 'ja')
 }
 
 export function customerGoalExtractionPeriod(today: string) {

@@ -107,6 +107,93 @@ const propsFor = () => ({ castId: cast, castName: 'りな', month: '2026-11', se
   sortKey: 'lastVisitNewest', onSort() {}, view: 'all', onView() {}, noReply: new Set(), onRefresh() {}, onBusyChange() {},
 })
 
+function managementFixture(record, recent) {
+  const writes = [], checked = []
+  const client = {
+    from(table) {
+      const filters = {}
+      let written
+      return {
+        select() { return this },
+        eq(column, value) { filters[column] = value; return this },
+        in() { return this },
+        order() { return this },
+        gte() { return this },
+        lt() { return this },
+        lte() { return this },
+        or() { return this },
+        async range() { return { data: table === 'customers' ? [record] : [] } },
+        then(resolve, reject) { return Promise.resolve({ data: [] }).then(resolve, reject) },
+        insert(fields) { written = fields; return this },
+        update(fields) { written = fields; return this },
+        async maybeSingle() {
+          if (table === 'profiles') return { data: { id: cast, cast_name: 'りな', role: 'cast', is_active: true } }
+          if (table === 'customers') return { data: record?.id === filters.id && record.cast_name === filters.cast_name ? record : null }
+          assert.ok(written)
+          if (table === 'customer_monthly_goals') assert.equal(written.customer_id, record.id)
+          if (table === 'customer_goal_event_eligibility') assert.equal(filters.customer_id, record.id)
+          writes.push(table)
+          return { data: written }
+        },
+      }
+    },
+    async rpc(name, { p_customer_id, p_ids }) {
+      if (name === 'customer_goal_management_metrics') {
+        assert.deepEqual(p_ids, [String(record.id)])
+        return { data: [{ customer_id: record.id, last_visit: null, total_sales: 0, total_visits: 0 }] }
+      }
+      assert.equal(name, 'customer_goal_management_has_recent_visit')
+      checked.push(p_customer_id)
+      return { data: recent }
+    },
+  }
+  const auth = load('lib/starLogServer.ts', {
+    '@/lib/auth': { getCurrentProfile: async () => ({ id: cast, cast_name: 'りな', role: 'cast' }) },
+    '@/lib/supabase/server': { createClient: async () => client },
+  })
+  const route = load('app/api/customer-goals/management/route.ts', {
+    'next/server': { NextResponse: Response }, '@/lib/starLogServer': auth, '@/lib/starCustomerGoals': logic,
+    '@/lib/customerGoalManagement': load('lib/customerGoalManagement.ts'),
+    '@/lib/dateUtils': { todayJST: () => '2026-11-04' }, '@/lib/supabaseHelpers': load('lib/supabaseHelpers.ts'),
+  })
+  return { route, writes, checked }
+}
+
+test('管理APIは⭐️付きの来店実績がなくても目標とイベント候補を保存し、対象外や担当外は拒否する', async () => {
+  for (const { row, recent = false, status, checks = [] } of [
+    { row: customer(1), status: 200 },
+    { row: { ...customer(1), nomination_status: '場内', region: '東京都' }, status: 200 },
+    { row: { ...customer(1), is_starred: false }, status: 409, checks: [1, 1] },
+    { row: { ...customer(1), is_starred: false }, recent: true, status: 200, checks: [1, 1] },
+    { row: { ...customer(1), nomination_status: '場内', region: '未設定' }, status: 409 },
+    { row: { ...customer(1), customer_rank: '切れた' }, status: 409 },
+    { row: { ...customer(1), cast_name: 'あかり' }, status: 403 },
+  ]) {
+    const f = managementFixture(row, recent)
+    const payloads = { PUT: { ...inputFor(), expectedRevision: 0 }, PATCH: { castId: cast, customerId: '1', eventEligible: true } }
+    for (const [method, body] of Object.entries(payloads)) {
+      const response = await f.route[method](new Request('https://example.test/api/customer-goals/management', {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }))
+      assert.equal(response.status, status)
+    }
+    assert.deepEqual(f.checked, checks)
+    assert.deepEqual(f.writes, status === 200 ? ['customer_monthly_goals', 'customer_goal_event_eligibility'] : [])
+  }
+})
+
+test('管理APIは実来店のない⭐️顧客を表示し、既存クライアントに空文字の最終来店日を返す', async () => {
+  const record = customer(1), f = managementFixture(record, false)
+  const response = await f.route.GET(new Request(
+    'https://example.test/api/customer-goals/management?' + new URLSearchParams({ castId: cast, month: '2026-11' }),
+  ))
+  assert.equal(response.status, 200)
+  assert.deepEqual((await response.json()).rows, [{
+    customer: { ...record, id: '1' }, goal: null, lastVisit: '', totalSales: 0, totalVisits: 0,
+    averageSale: 0, visits: [], eventEligible: false,
+  }])
+})
+
 test('キャスト別は目標・実績管理で全地域を展開。開閉はキャスト内で保持し、再入場時に初期化する', async () => {
   const f = fixture(async () => Response.json(dataFor()))
   const screen = f.screen(propsFor())

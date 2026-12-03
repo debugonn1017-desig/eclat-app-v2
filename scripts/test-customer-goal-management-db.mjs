@@ -19,7 +19,7 @@ const ids = {
   unpermitted: '66666666-6666-4666-8666-666666666666',
 }
 const migration = name => readFileSync(new URL('../supabase/migrations/' + name, import.meta.url), 'utf8')
-let db, today, originalData
+let db, today, originalData, olderVisitDate
 
 before(async () => {
   db = new PGlite()
@@ -70,7 +70,11 @@ before(async () => {
       (9,'なみ','本指名',false,'福岡県','B'),
       (10,'りな','本指名',false,'福岡県','B'),
       (11,'りな','本指名',false,'福岡県','B'),
-      (12,'りな','場内',true,' 未設定 ','B');
+      (12,'りな','場内',true,' 未設定 ','B'),
+      (13,'りな','本指名',true,null,'B'),
+      (14,'りな','場内',true,'東京都','B'),
+      (15,'なみ','場内',true,'福岡県','B'),
+      (16,'りな','本指名',true,'福岡県','切れた');
     with dates as (
       select timezone('Asia/Tokyo', now())::date today,
         (date_trunc('month', timezone('Asia/Tokyo', now())) - interval '2 months')::date start
@@ -84,9 +88,13 @@ before(async () => {
     union all select 4,start-1,9000,false from dates
     union all select n,today,1000,false from dates, unnest(array[2,3,5,6,7,8,9,12]) n
     union all select 10,today,2000,true from dates
-    union all select 11,today+1,2000,false from dates;
+    union all select 11,today+1,2000,false from dates
+    union all select 13,start-1,7000,null from dates
+    union all select 14,today,6000,true from dates
+    union all select 14,today+1,8000,false from dates;
   `)
   today = (await db.query("select timezone('Asia/Tokyo',now())::date::text today")).rows[0].today
+  olderVisitDate = (await db.query('select visit_date::text from customer_visits where customer_id=13')).rows[0].visit_date
   await as('cast', 'insert into customer_monthly_goals(cast_id,month,customer_id,note) values($1,$2,2,$3)', [ids.cast, firstOfMonth(), '既存の目標'])
   const beforeManagement = await snapshot()
   await db.exec(migration('20261203090204_customer_goal_management.sql'))
@@ -94,6 +102,7 @@ before(async () => {
   await as('cast', 'insert into customer_monthly_goals(cast_id,month,customer_id,note) values($1,$2,4,$3)', [ids.cast, firstOfMonth(), '抽出期間外になるお客様の目標'])
   originalData = await snapshot()
   await db.exec(migration('20261203131054_customer_goal_management_three_months.sql'))
+  await db.exec(migration('20261203140003_customer_goal_management_starred_without_recent_visit.sql'))
 })
 after(async () => { await db?.close() })
 
@@ -137,7 +146,7 @@ test('the extraction period starts two calendar months before today, including a
   assert.deepEqual(customerGoalExtractionPeriod('2027-01-01'), { periodStart: '2026-11-01', periodEnd: '2027-01-01' })
 })
 
-test('three calendar months govern eligibility and the cumulative totals include all actual history', async () => {
+test('three calendar months govern eligibility for non-starred customers and cumulative totals include all actual history', async () => {
   const rows = await metrics('cast')
   assert.deepEqual(rows.map(row => row.customer_id), [1,2,3])
   assert.deepEqual(rows[0], { customer_id: 1, last_visit: today, total_sales: 1117000, total_visits: 1102 })
@@ -147,6 +156,18 @@ test('three calendar months govern eligibility and the cumulative totals include
   assert.deepEqual(await metrics('unpermitted'), [])
   assert.deepEqual(await metrics('inactive'), [])
   await assert.rejects(as(null, 'select public.customer_goal_management_metrics(array[1]::bigint[])', [], 'anon'), rlsError)
+})
+
+test('eligible starred customers appear with older or no actual visits and preserve cast and staff scopes', async () => {
+  const customerIds = [4, 6, 8, 12, 13, 14, 15, 16]
+  const older = { customer_id: 13, last_visit: olderVisitDate, total_sales: 7000, total_visits: 1 }
+  const noActuals = customer_id => ({ customer_id, last_visit: null, total_sales: 0, total_visits: 0 })
+  assert.deepEqual(await metrics('cast', customerIds), [older, noActuals(14)])
+  assert.deepEqual(await metrics('other', customerIds), [noActuals(15)])
+  assert.deepEqual(await metrics('viewer', customerIds), [older, noActuals(14), noActuals(15)])
+  assert.deepEqual(await metrics('unpermitted', customerIds), [])
+  assert.deepEqual(await metrics('inactive', customerIds), [])
+  assert.deepEqual(await metrics(null, customerIds), [])
 })
 
 test('non-starred honshimei goals save only within the assigned rolling cohort', async () => {
@@ -164,6 +185,14 @@ test('non-starred honshimei goals save only within the assigned rolling cohort',
   assert.deepEqual(await update('cast', 1), [{ target_visits: 4, revision: 2 }])
   assert.deepEqual(await update('cast', 1), [])
   assert.equal((await as('cast', 'select note from customer_monthly_goals where customer_id=2'))[0].note, '既存の目標')
+})
+
+test('eligible starred customers can save goals even without an actual visit', async () => {
+  const insert = (user, customer) => as(user, `insert into customer_monthly_goals(cast_id,month,customer_id,target_sales)
+    values($1,$2,$3,50000) returning customer_id,target_sales`, [ids.cast, firstOfMonth(), customer])
+  assert.deepEqual(await insert('cast', 14), [{ customer_id: 14, target_sales: 50000 }])
+  await assert.rejects(insert('viewer', 13), rlsError)
+  assert.deepEqual(await insert('editor', 13), [{ customer_id: 13, target_sales: 50000 }])
 })
 
 test('event preferences obey customer edit permissions and follow the customer after reassignment', async () => {
