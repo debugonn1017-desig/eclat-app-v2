@@ -13,6 +13,7 @@ import { matchesStarCheck } from '@/lib/starLog'
 import { isStarredContactDue, starredElapsedDays } from '@/lib/starredCustomers'
 import { starFollowUpDate, starFollowUpDateSource, type StarFollowUpDateSource } from '@/lib/starFollowUpDate'
 import { CUSTOMER_SORT_OPTIONS, type CustomerSortKey, type CustomerVisitPattern } from '@/lib/customerVisitPattern'
+import type { GoalManagementRegion } from '@/lib/customerGoalManagement'
 import type { CustomerRankTarget } from '@/lib/customerRankChange'
 import CustomerVisitPatternSummary from './CustomerVisitPatternSummary'
 import CustomerCardPreview from './CustomerCardPreview'
@@ -62,17 +63,21 @@ export default function StarCustomerGoals(p: Props) {
   const [exportBusy, setExportBusy] = useState(false)
   const [meetingBusy, setMeetingBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const managementStorageKey = `eclat:stars:cast-view:${p.castId}`
-  const [managementSelected, setManagementSelected] = useState(() => {
-    try { return !p.staff && sessionStorage.getItem(managementStorageKey) === 'management' } catch { return false }
-  })
+  const [managementSelected, setManagementSelected] = useState(true)
+  const [closedManagementRegions, setClosedManagementRegions] = useState<ReadonlySet<GoalManagementRegion>>(() => new Set())
   const [managementUiBusy, setManagementUiBusy] = useState(false)
   const [managementExportBusy, setManagementExportBusy] = useState(false)
   const showManagement = !p.staff && managementSelected
   const selectView = (view: 'today' | 'all' | 'management') => {
-    try { sessionStorage.setItem(managementStorageKey, view) } catch { /* Optional preference. */ }
     setManagementSelected(view === 'management')
     if (view !== 'management') p.onView(view)
+  }
+  const toggleManagementRegion = (region: GoalManagementRegion) => {
+    setClosedManagementRegions(previous => {
+      const next = new Set(previous)
+      if (!next.delete(region)) next.add(region)
+      return next
+    })
   }
   const management = useCustomerGoalManagement({ castId: p.castId, month: p.month, revision: p.revision, active: showManagement, loadPlans: !p.staff })
   const managementRows = management.data?.rows ?? []
@@ -249,6 +254,7 @@ export default function StarCustomerGoals(p: Props) {
     <CustomerGoalManagement
       castId={p.castId} castName={p.castName} month={p.month} setMonth={p.setMonth} today={management.data?.periodEnd}
       rows={managementRows} periodStart={management.data?.periodStart} periodEnd={management.data?.periodEnd}
+      closedRegions={closedManagementRegions} onToggleRegion={toggleManagementRegion}
       canEdit={p.canManage && !!management.data?.canEdit && !management.error && !management.loading} canManage={p.canManage && !management.error}
       busy={p.busy || overlayOpen || meetingBusy || managementExportBusy} loading={management.loading}
       error={management.error} plansError={management.planError} plans={management.plansReady ? management.plans : undefined} onReload={management.reload}

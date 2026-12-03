@@ -27,8 +27,9 @@ export type CustomerGoalManagementData = {
 }
 
 export const GOAL_MANAGEMENT_REGIONS = ['福岡県内', '県外', '未設定'] as const
+export type GoalManagementRegion = typeof GOAL_MANAGEMENT_REGIONS[number]
 
-export function customerGoalManagementRegion(customer: Pick<Customer, 'region'>): typeof GOAL_MANAGEMENT_REGIONS[number] {
+export function customerGoalManagementRegion(customer: Pick<Customer, 'region'>): GoalManagementRegion {
   const region = customer.region?.trim()
   if (!region || region === '未設定') return '未設定'
   return region === '福岡県' ? '福岡県内' : '県外'

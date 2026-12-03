@@ -9,14 +9,32 @@ const out = process.env.ECLAT_GOALS_QA_DIR || '/private/tmp/eclat-goals-qa'
 fs.mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const errors = []
+const managementTab = page => page.getByRole('button', { name: '目標・実績管理', exact: true })
+const showLegacyAll = page => page.getByRole('button', { name: /⭐️全員表示/ }).click()
+async function checkDefaultManagement(page, device) {
+  const management = page.locator('[data-customer-goal-management]')
+  await page.locator(`[data-customer-goal-management][data-display="${device}"]`).waitFor()
+  assert.equal(await managementTab(page).getAttribute('aria-pressed'), 'true')
+  for (const region of [/^福岡県内/, /^県外/, /^未設定/]) {
+    const heading = management.getByRole('button', { name: region })
+    await heading.waitFor()
+    assert.equal(await heading.getAttribute('aria-expanded'), 'true')
+    const contentId = await heading.getAttribute('aria-controls')
+    await management.locator(`[id="${contentId}"]`).waitFor({ state: 'visible' })
+  }
+}
+
 try {
   const desktop = await browser.newPage({ viewport: { width: 1600, height: 960 } })
   desktop.on('pageerror', e => errors.push(e.message))
+  await desktop.addInitScript(() => {
+    sessionStorage.setItem('eclat:stars:cast-view:11111111-1111-4111-8111-111111111111', 'all')
+    sessionStorage.setItem('eclat:customer-goal-management:groups:11111111-1111-4111-8111-111111111111', '[]')
+  })
   await desktop.request.get(origin + '/fixture/reset')
   await desktop.goto(origin)
-  await desktop.getByRole('button', { name: '目標・実績管理', exact: true }).click()
+  await checkDefaultManagement(desktop, 'desktop')
   const sheet = desktop.getByRole('table', { name: /お客様別目標・実績/ })
-  await sheet.getByRole('button', { name: /^未設定/ }).click()
   const noGoalRow = sheet.locator('[data-customer-id="6"]')
   const addWithoutGoal = noGoalRow.getByRole('button', { name: '小林さん 2回目の来店予定を登録' })
   await addWithoutGoal.waitFor()
@@ -45,6 +63,8 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   await page.request.get(origin + '/fixture/reset')
   await page.goto(origin)
+  await checkDefaultManagement(page, 'mobile')
+  await showLegacyAll(page)
   await page.waitForFunction(() => document.querySelectorAll('[data-customer-id]').length === 56)
   await page.getByRole('button', { name: 'PDF保存', exact: true }).waitFor({ state: 'visible' })
   await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(b => b.textContent === 'PDF保存')?.disabled)
@@ -88,9 +108,11 @@ try {
   const folded = await closedState()
   assert.ok(folded.length >= 3)
   // 目標・実績管理での保存、競合と下書き、月切替、既存⭐️カードへの反映。
-  await page.getByRole('button', { name: '目標・実績管理', exact: true }).click()
+  await managementTab(page).click()
   const management = page.locator('[data-customer-goal-management]')
-  await management.getByRole('button', { name: /県外/ }).first().click()
+  const unsetHeading = management.getByRole('button', { name: /^未設定/ })
+  await unsetHeading.click()
+  assert.equal(await unsetHeading.getAttribute('aria-expanded'), 'false')
   await management.getByRole('button', { name: '山本さんの目標・予定' }).click()
   const editor = page.getByRole('dialog', { name: '山本さん · 目標と予定' })
   await editor.getByLabel('目標売上（円）').fill('0')
@@ -110,13 +132,14 @@ try {
   await editor.waitFor()
   await page.keyboard.press('Escape')
   await editor.waitFor({ state: 'hidden' })
+  assert.equal(await managementTab(page).getAttribute('aria-pressed'), 'true')
+  assert.equal(await unsetHeading.getAttribute('aria-expanded'), 'false')
   for (const month of ['2026-12', '2026-11']) {
     await management.getByLabel('目標・実績管理の対象月').fill(month)
     await management.getByRole('button', { name: '山本さんの目標・予定' }).waitFor()
     assert.equal(await management.getByText(/保存テスト/).count(), month === '2026-11' ? 1 : 0)
   }
   // 既存の予定一覧と主画面が同じレコードを見ており、取消でも実績は変わらない。
-  await management.getByRole('button', { name: /福岡県内/ }).click()
   const eventCheck = management.getByRole('checkbox', { name: '田中さんのイベント案内可' })
   await eventCheck.check()
   const managedTanaka = management.locator('[data-customer-id="1"]')
@@ -143,7 +166,8 @@ try {
   const tanakaStar = page.locator('[data-customer-id="1"]')
   await tanakaStar.getByText('イベント案内可').waitFor()
   assert.match(await tanakaStar.innerText(), /予定 11\/30/)
-  await page.getByRole('button', { name: '目標・実績管理', exact: true }).click()
+  await managementTab(page).click()
+  assert.equal(await unsetHeading.getAttribute('aria-expanded'), 'false')
   await managedTanaka.getByRole('button', { name: '田中さんの目標・予定' }).click()
   await tanakaEditor.getByRole('button', { name: '編集・取り消し' }).click()
   await editPlan.getByRole('button', { name: '予定を取り消す' }).click()
@@ -157,6 +181,8 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-customer-id="3"] [data-goal-measure="sales"] [data-goal-value="target"]')?.textContent === '¥0')
   assert.match(await page.locator('[data-customer-id="3"]').innerText(), /未設定/)
   await page.reload()
+  await checkDefaultManagement(page, 'mobile')
+  await showLegacyAll(page)
   await page.waitForFunction(() => document.querySelectorAll('[data-customer-id]').length === 56)
   await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(b => b.textContent === 'PDF保存')?.disabled)
   assert.equal((await closedState()).length, initialCategories)
@@ -287,6 +313,7 @@ try {
   // 各画面幅、閲覧専用、エラーをゼロ実績と誤表示しないこと。
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 }); await page.goto(origin)
+    await showLegacyAll(page)
     await page.waitForFunction(() => document.querySelectorAll('[data-customer-id]').length === 55)
     assert.equal(await page.locator('[data-customer-ledger]:visible').count(), 0)
     await showCategory('all')
@@ -294,17 +321,13 @@ try {
     if (width === 1440) await page.screenshot({ path: out + '/desktop.png' })
   }
   await page.goto(origin + '/?readonly=1')
+  await showLegacyAll(page)
   await page.waitForFunction(() => document.querySelectorAll('[data-customer-id]').length === 55)
   await showCategory('all')
   assert.equal(await page.getByRole('button', { name: /の操作を表示/ }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '本日確認', exact: true }).first().isDisabled(), true)
   await page.goto(origin)
-  await page.waitForFunction(() => document.querySelectorAll('[data-customer-id]').length === 55)
-  await showCategory('all')
-  await page.getByRole('button', { name: '目標・実績管理', exact: true }).click()
-  if (await management.getByRole('button', { name: /福岡県内/ }).getAttribute('aria-expanded') === 'false') {
-    await management.getByRole('button', { name: /福岡県内/ }).click()
-  }
+  await checkDefaultManagement(page, 'desktop')
   await management.getByRole('button', { name: /中村さんの目標(?:売上)?・予定/ }).click()
   const retainedEditor = page.getByRole('dialog', { name: '中村さん · 目標と予定' })
   await retainedEditor.locator('textarea').fill('別の人が星を解除しても残す下書き')
@@ -318,10 +341,11 @@ try {
   await page.getByRole('button', { name: /⭐️全員表示/ }).click()
   await page.request.get(origin + '/fixture/fail')
   await page.reload()
+  await showLegacyAll(page)
   await page.getByRole('alert').waitFor()
   assert.equal(await page.getByRole('button', { name: 'PDF保存', exact: true }).isDisabled(), true)
   await showCategory('all')
   assert.match(await page.locator('[data-customer-id]').first().innerText(), /取得を確認中/)
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ ok: true, dimensions, checks: ['56人連続表示', '分類は初期全閉・個別開閉と合計保持', '月別保存・競合・ゼロと未設定・開閉維持', '来店予定の登録・編集・取消と⭐️カード連動', 'イベント案内の反映', '本日確認の位置と状況維持', '長押し', '実個人ページで編集保存・復帰', 'スワイプ', '⭐️解除後の保持', 'PDF直接保存', '全員印刷と分類状態の復帰', '5画面幅', '閲覧権限', '他端末の⭐️解除でも下書きを保持', '取得エラー'], output: out }))
+  console.log(JSON.stringify({ ok: true, dimensions, checks: ['PC・モバイルで目標・実績管理が初期タブで全地域展開', '編集とタブ往復で目標・実績管理の分類開閉を保持', '56人連続表示', '⭐️全員表示の個別開閉と合計保持', '月別保存・競合・ゼロと未設定・開閉維持', '来店予定の登録・編集・取消と⭐️カード連動', 'イベント案内の反映', '本日確認の位置と状況維持', '長押し', '実個人ページで編集保存・復帰', 'スワイプ', '⭐️解除後の保持', 'PDF直接保存', '全員印刷と分類状態の復帰', '5画面幅', '閲覧権限', '他端末の⭐️解除でも下書きを保持', '取得エラー'], output: out }))
 } finally { await browser.close() }

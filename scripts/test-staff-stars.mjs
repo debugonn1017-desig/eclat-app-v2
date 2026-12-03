@@ -1091,7 +1091,7 @@ function renderActualCastStars({ pc = true, embedded = true, starView = 'today',
     loading: false, isAdmin: embedded, viewerUserId: embedded ? 'staff' : 'cast1', canManageCustomers: canManage, starView,
     custMetaCastId: 'cast1', custExtrasLoaded: true, lastVisitDateMap: new Map(own.map(c => [c.id, date(c.days)])), ...stateOverrides }
   const noop = () => {}
-  const Goals = loadGoalsFixture(own, canManage, capturePrint, goalStateOverrides)
+  const Goals = loadGoalsFixture(own, canManage, capturePrint, { managementSelected: false, ...goalStateOverrides })
   const Component = loadFile('components/CastWorkspace.tsx', {
     react: { ...React, useEffect: noop, useState: value => { const name = stateNames[stateIndex++]; return [Object.hasOwn(state, name) ? state[name] : typeof value === 'function' ? value() : value, noop] } },
     'react/jsx-runtime': jsxRuntime,

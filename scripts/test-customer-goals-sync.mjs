@@ -98,11 +98,33 @@ function nodes(value, predicate, found = []) {
   return found
 }
 const components = (tree, name) => nodes(tree, node => node.type?.displayName === name || node.type?.name === name)
+const starViewButton = (screen, label) => nodes(screen.output, node => node.type === 'button'
+  && (Array.isArray(node.props.children) ? node.props.children[0] : node.props.children) === label)[0]
 const customer = id => ({ id, customer_name: `顧客${id}`, cast_name: 'りな', nomination_status: '本指名', customer_rank: 'A', region: '福岡県', is_starred: true })
 const propsFor = () => ({ castId: cast, castName: 'りな', month: '2026-11', setMonth() {}, target: null, customers: [customer(1), customer(2)], today: '2026-11-04',
   metadataReady: true, metadataError: false, refreshing: false, lastVisits: new Map(), totals: new Map(), counts: new Map(), averages: new Map(), patterns: new Map(), staffNames: new Map(), bottleSearch: new Map(), companions: new Map(),
   logs: { filter: 'all', ready: true, error: '', summaries: new Map(), HistoryButton: null }, revision: 0, busy: false, canManage: true, isAdmin: true,
   sortKey: 'lastVisitNewest', onSort() {}, view: 'all', onView() {}, noReply: new Set(), onRefresh() {}, onBusyChange() {},
+})
+
+test('キャスト別は目標・実績管理で全地域を展開。開閉はキャスト内で保持し、再入場時に初期化する', async () => {
+  const f = fixture(async () => Response.json(dataFor()))
+  const screen = f.screen(propsFor())
+  const management = instance => components(instance.output, 'CustomerGoalManagement')[0]
+  assert.equal(starViewButton(screen, '目標・実績管理').props['aria-pressed'], true)
+  assert.equal(management(screen).props.closedRegions.size, 0)
+  management(screen).props.onToggleRegion('県外')
+  await until(() => management(screen).props.closedRegions.has('県外'))
+  starViewButton(screen, '⭐️全員表示 ').props.onClick()
+  await until(() => !management(screen))
+  starViewButton(screen, '目標・実績管理').props.onClick()
+  await until(() => !!management(screen))
+  assert.deepEqual([...management(screen).props.closedRegions], ['県外'])
+  assert.equal(management(f.screen(propsFor())).props.closedRegions.size, 0)
+  const staff = f.screen({ ...propsFor(), castId: '', staff: { castLabels: new Map(), selectedIds: new Set() } })
+  assert.equal(management(staff), undefined)
+  assert.ok(components(staff.output, 'CustomerGoalLedgerRow').length)
+  f.close()
 })
 
 test('実画面: 初来店日だけの⭐️場内を本日連絡へ補完し、実最終日・目標実績・出力の数値を変更しない', async () => {
@@ -112,6 +134,7 @@ test('実画面: 初来店日だけの⭐️場内を本日連絡へ補完し、
   customers[2].nomination_status = '本指名'; customers[3].customer_rank = '切れた'; customers[4].first_visit_date = '2026-11-12'
   const lastVisits = new Map([['2', '2026-11-09']])
   const screen = f.screen({ ...propsFor(), today: '2026-11-11', view: 'today', customers, lastVisits, totals: new Map([['1', 0]]), counts: new Map([['1', 0]]) })
+  starViewButton(screen, '本日連絡 ').props.onClick()
   await until(() => components(screen.output, 'CustomerGoalLedgerRow')[0]?.props.ready)
   const rows = components(screen.output, 'CustomerGoalLedgerRow')
   assert.deepEqual(rows.map(row => String(row.props.customer.id)), ['1'])
@@ -178,7 +201,8 @@ test('ID不一致は親を一度だけ更新し、pause中は待機。一致後�
 test('実画面: 別端末の⭐️解除がgoal GETへ先に届いても残りの行はready、旧行なし・export停止→一度同期で復帰', async () => {
   let latest = dataFor(), refreshes = 0
   const f = fixture(async () => Response.json(latest)), props = { ...propsFor(), onRefresh: () => { refreshes++ } }, screen = f.screen(props)
-  await until(() => components(screen.output, 'CustomerGoalLedgerRow').every(row => row.props.ready))
+  starViewButton(screen, '⭐️全員表示 ').props.onClick()
+  await until(() => components(screen.output, 'CustomerGoalLedgerRow')[1]?.props.ready)
   // 検索・開閉はローカル状態。親がIDを追いつかせても再初期化しない。
   const category = nodes(screen.output, node => node.props?.['data-goal-category'] === '県内顧客')[0]
   category.props.onToggle({ currentTarget: { open: true } })
@@ -197,6 +221,7 @@ test('実画面: 別端末の⭐️解除がgoal GETへ先に届いても残り�
 test('実画面: ⭐️全員表示に新画面の目標とイベント候補を反映し、目標編集は専用タブから行う', async () => {
   const f = fixture(async () => Response.json({ ...dataFor(), eventEligibleIds: ['2'] }))
   const screen = f.screen(propsFor())
+  starViewButton(screen, '⭐️全員表示 ').props.onClick()
   await until(() => components(screen.output, 'CustomerGoalLedgerRow')[1]?.props.ready)
   const cards = components(screen.output, 'CustomerGoalLedgerRow')
   assert.deepEqual(cards.map(card => card.props.eventEligible), [false, true])
@@ -263,7 +288,8 @@ test('実CastWorkspace refresh callback＋marks hook: 別端末の⭐️追加/�
       setCustExtrasLoaded: value => { extrasReady = value }, preserveCustomerScroll: () => { preserved++; assert.equal(parentState.scroll, 840) },
       invalidateCache() {}, onCustomerListChanged() {}, setRefreshKey: update => { refreshes++; revision = update(revision); screen?.render([props()]) },
     })
-    screen = f.screen(props()); await until(() => !components(screen.output, 'CustomerGoalsExport')[0].props.disabled)
+    screen = f.screen(props()); starViewButton(screen, '⭐️全員表示 ').props.onClick()
+    await until(() => components(screen.output, 'CustomerGoalsExport')[0]?.props.disabled === false)
     nodes(screen.output, node => node.props?.['data-goal-category'] === '県内顧客')[0].props.onToggle({ currentTarget: { open: true } })
     nodes(screen.output, node => node.type === 'button' && node.props.children?.includes?.('検索'))[0].props.onClick()
     await new Promise(resolve => setTimeout(resolve, 0))

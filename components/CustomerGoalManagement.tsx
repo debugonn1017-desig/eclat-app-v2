@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Customer, PlannedVisit } from '@/types'
-import { customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementVisit } from '@/lib/customerGoalManagement'
+import { customerGoalManagementRegion, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
 import { goalDifference, validGoalMonth, type CustomerGoalInput } from '@/lib/starCustomerGoals'
 import { getMonthEndDateJST, todayJST } from '@/lib/dateUtils'
 import { useCustomerCardGesture } from '@/hooks/useCustomerCardGesture'
@@ -28,6 +28,8 @@ export type CustomerGoalManagementProps = {
   rows: readonly CustomerGoalManagementRow[]
   periodStart?: string
   periodEnd?: string
+  closedRegions: ReadonlySet<GoalManagementRegion>
+  onToggleRegion: (region: GoalManagementRegion) => void
   canEdit: boolean
   canManage: boolean
   busy: boolean
@@ -49,8 +51,6 @@ export type CustomerGoalManagementProps = {
   exportActions?: ReactNode
 }
 
-const regions = GOAL_MANAGEMENT_REGIONS
-type Region = typeof regions[number]
 type Zoom = 70 | 75 | 80 | 85 | 90 | 100 | 110 | 120
 const zooms: readonly Zoom[] = [70, 75, 80, 85, 90, 100, 110, 120]
 const zoomKey = 'eclat:customer-goal-management:zoom'
@@ -204,13 +204,11 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
   const groupId = useId()
   const [desktop, setDesktop] = useState(false)
   const [zoom, setZoom] = useState<{desktop:Zoom; mobile:Zoom}>({desktop:100, mobile:100})
-  const [opened, setOpened] = useState<ReadonlySet<Region>>(() => new Set())
   const [popup, setPopup] = useState<Popup | null>(null)
   const [saving, setSaving] = useState(false)
   const [eventDraft, setEventDraft] = useState<{ id:string; value:boolean } | null>(null)
   const [notice, setNotice] = useState('')
   const [actionError, setActionError] = useState('')
-  const openKey = `eclat:customer-goal-management:groups:${p.castId}`
   const scrollKey = `eclat:customer-goal-management:scroll:${p.castId}`
   const device = desktop ? 'desktop' : 'mobile'
   const activeZoom = zoom[device]
@@ -222,7 +220,7 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
   const end = getMonthEndDateJST(p.month)
   const planStart = today.startsWith(p.month) || today > end ? today : `${p.month}-01`
   const mayAddPlan = mayEditPlans && planStart <= end
-  const groups = useMemo(() => regions.map(region => ({
+  const groups = useMemo(() => GOAL_MANAGEMENT_REGIONS.map(region => ({
     region, rows: p.rows.filter(row => customerGoalManagementRegion(row.customer) === region).sort(compareRows),
   })), [p.rows])
   const planByCustomer = useMemo(() => {
@@ -253,12 +251,10 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
       try {
         const settings = JSON.parse(localStorage.getItem(zoomKey) || '{}')
         setZoom({desktop:checkedZoom(settings?.desktop), mobile:checkedZoom(settings?.mobile)})
-        const raw = JSON.parse(sessionStorage.getItem(openKey) || '[]')
-        setOpened(new Set(Array.isArray(raw) ? regions.filter(r => raw.includes(r)) : []))
       } catch { /* Storage can be unavailable in some browsers. */ }
     })
     return () => cancelAnimationFrame(frame)
-  }, [openKey])
+  }, [])
 
   const bindSheet = useCallback((el: HTMLDivElement | null) => {
     if (!el) return
@@ -285,13 +281,6 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
     setZoom(next)
     try { localStorage.setItem(zoomKey, JSON.stringify(next)) } catch { /* optional preference */ }
     if (el) requestAnimationFrame(() => { if (el.isConnected) el.scrollLeft = previous * value / activeZoom })
-  }
-
-  function toggleGroup(region: Region) {
-    const next = new Set(opened)
-    if (!next.delete(region)) next.add(region)
-    setOpened(next)
-    try { sessionStorage.setItem(openKey, JSON.stringify([...next])) } catch { /* optional preference */ }
   }
 
   function jump(to: 'start' | 'visits' | 'event') {
@@ -386,12 +375,12 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
           </thead>
           {groups.map(({region,rows}, index) => <Fragment key={region}>
             <tbody><tr><th colSpan={widths.length} className={styles.regionCell}>
-              <button type="button" aria-expanded={opened.has(region)} aria-controls={`${groupId}-${index}`} onClick={() => toggleGroup(region)}>
+              <button type="button" aria-expanded={!p.closedRegions.has(region)} aria-controls={`${groupId}-${index}`} onClick={() => p.onToggleRegion(region)}>
                 <span className={styles.regionText}><span className={styles.chevron} aria-hidden="true">›</span><b>{region}</b><small>{rows.length}名</small></span>
               </button>
             </th></tr></tbody>
-            <tbody id={`${groupId}-${index}`} hidden={!opened.has(region)}>
-              {opened.has(region) && (rows.length ? rows.map(row => <SheetRow key={row.customer.id}
+            <tbody id={`${groupId}-${index}`} hidden={p.closedRegions.has(region)}>
+              {!p.closedRegions.has(region) && (rows.length ? rows.map(row => <SheetRow key={row.customer.id}
                 row={row} plans={planByCustomer.get(String(row.customer.id)) ?? emptyPlans} controls={controlsFor(row)}/>) :
                 <tr><td colSpan={widths.length} className={styles.empty}>対象のお客様はいません</td></tr>)}
             </tbody>
@@ -400,11 +389,11 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
       </div>
     </> : <div className={styles.groups}>
       {groups.map(({region,rows}, index) => <section key={region}>
-        <button type="button" className={styles.groupHeading} aria-expanded={opened.has(region)} aria-controls={`${groupId}-${index}`} onClick={() => toggleGroup(region)}>
+        <button type="button" className={styles.groupHeading} aria-expanded={!p.closedRegions.has(region)} aria-controls={`${groupId}-${index}`} onClick={() => p.onToggleRegion(region)}>
           <b>{region}</b><span className={styles.groupCount}>{rows.length}名</span><span className={styles.chevron} aria-hidden="true">›</span>
         </button>
-        <div id={`${groupId}-${index}`} hidden={!opened.has(region)} className={styles.groupCards}>
-          {opened.has(region) && (rows.length ? rows.map(row => <MobileCard key={row.customer.id}
+        <div id={`${groupId}-${index}`} hidden={p.closedRegions.has(region)} className={styles.groupCards}>
+          {!p.closedRegions.has(region) && (rows.length ? rows.map(row => <MobileCard key={row.customer.id}
             row={row} plans={planByCustomer.get(String(row.customer.id)) ?? emptyPlans} controls={controlsFor(row)}/>) :
             <p className={styles.empty}>対象のお客様はいません</p>)}
         </div>
