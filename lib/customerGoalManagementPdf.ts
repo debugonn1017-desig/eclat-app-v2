@@ -1,5 +1,6 @@
 import { encodeImagePdf, goalReportNoteParts, goalYen } from '@/lib/customerGoalsPdf'
-import { compareCustomerGoalManagementRows, customerGoalManagementRegion, customerGoalManagementTargets, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow } from '@/lib/customerGoalManagement'
+import { compareCustomerGoalManagementRows, customerGoalManagementRegion, customerGoalManagementTargets, GOAL_MANAGEMENT_GAP_COLORS, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow } from '@/lib/customerGoalManagement'
+import { goalDifference } from '@/lib/starCustomerGoals'
 import type { PlannedVisit } from '@/types'
 
 export type CustomerGoalManagementReportSource = {
@@ -12,7 +13,7 @@ export type CustomerGoalManagementReportSource = {
   plannedVisits: readonly PlannedVisit[]
 }
 
-type ReportCell = { text: string[], align?: 'left' | 'right' | 'center', strong?: boolean }
+type ReportCell = { text: string[], align?: 'left' | 'right' | 'center', strong?: boolean, color?: string }
 type ReportRow = { id: string, cells: ReportCell[] } | { id: string, continuation: string }
 type ReportGroup = { title: string, count: number, rows: ReportRow[] }
 export type CustomerGoalManagementReport = { meta: string, groups: ReportGroup[] }
@@ -43,8 +44,12 @@ const cell = (text: string | string[] = [], align?: ReportCell['align'], strong?
 const numberCell = (text: string, strong?: boolean) => cell(text, 'right', strong)
 const center = (text: string | string[]) => cell(text, 'center')
 const formatted = (value: number | null | undefined, format: (n: number) => string) => value == null ? missing : format(value)
-const gap = (target: number | null | undefined, actual: number, format: (n: number) => string) =>
-  target == null ? missing : target === actual ? '達成' : target > actual ? format(target - actual) : '+' + format(actual - target)
+function gapCell(target: number | null | undefined, actual: number, format: (n: number) => string, align: ReportCell['align']): ReportCell {
+  const { remaining, exceeded, achieved } = goalDifference(target, actual)
+  if (remaining == null) return cell(missing, align)
+  if (!achieved) return { ...cell(format(remaining), align), color: GOAL_MANAGEMENT_GAP_COLORS.shortfall }
+  return { ...cell(exceeded === 0 ? '達成' : `+${format(exceeded)}`, align), color: GOAL_MANAGEMENT_GAP_COLORS.achieved }
+}
 
 export function makeCustomerGoalManagementReport(source: CustomerGoalManagementReportSource): CustomerGoalManagementReport {
   const categories = GOAL_MANAGEMENT_REGIONS
@@ -91,7 +96,7 @@ export function makeCustomerGoalManagementReport(source: CustomerGoalManagementR
       numberCell(goalYen(row.totalSales)), numberCell(goalYen(Math.round(row.averageSale))),
       numberCell(formatted(targetSales, goalYen), true), center(formatted(targetVisits, visitsLabel)),
       numberCell(goalYen(sales)), center(visitsLabel(actuals.length)),
-      numberCell(gap(targetSales, sales, goalYen)), center(gap(targetVisits, actuals.length, visitsLabel)),
+      gapCell(targetSales, sales, goalYen, 'right'), gapCell(targetVisits, actuals.length, visitsLabel, 'center'),
       cell(), ...slots, center(row.eventEligible ? '案内可' : missing), cell(inlineNote ? note || missing : '別記'),
     ] })
     for (const [index, part] of names.slice(1).entries()) {
@@ -262,7 +267,7 @@ export async function createCustomerGoalManagementPdf(report: CustomerGoalManage
           const x = align === 'center' ? (left + right) / 2 : align === 'right' ? right - padding : left + padding
           const top = y + (rowHeight - value.lines.length * leading) / 2
           value.lines.forEach((part, lineIndex) =>
-            text(part, x, top + leading * lineIndex, { size: value.size, align, bold: value.strong && lineIndex === 0 }))
+            text(part, x, top + leading * lineIndex, { size: value.size, align, bold: value.strong && lineIndex === 0, color: value.color }))
         }
         y += rowHeight
       }

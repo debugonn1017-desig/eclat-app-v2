@@ -37,7 +37,8 @@ export function CustomerGoalManagementPrintReport({ report }: { report: Customer
           : <tr key={row.id} data-report-customer={row.id}>
           {row.cells.map((value, index) => index === managementReportGutter
             ? <td key={index} className={styles.gutter} aria-hidden="true"/>
-            : <td key={index} className={value.align === 'right' ? styles.number : value.align === 'center' ? styles.center : undefined}>
+            : <td key={index} className={value.align === 'right' ? styles.number : value.align === 'center' ? styles.center : undefined}
+              style={value.color ? { color: value.color } : undefined}>
               {value.text.map((part, line) => value.strong && line === 0
                 ? <strong key={line}>{part}</strong>
                 : <span key={line}>{part}</span>)}

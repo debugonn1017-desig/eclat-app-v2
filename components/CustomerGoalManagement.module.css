@@ -75,7 +75,8 @@ button[aria-expanded=true] > .chevron, button[aria-expanded=true] > .regionText 
 .slotSub { display: block; color: var(--quiet); font-size: max(10px, calc(11px * var(--mg-scale))); line-height: 1.2; }
 .muted { color: #6c5565; font-size: 12px; }
 .root .muted { font-size: var(--small); }
-.achieved { color: var(--green); }
+.shortfall { color: var(--mg-gap-shortfall); }
+.achieved { color: var(--mg-gap-achieved); }
 .identity { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .root .name { min-width: 0; background: none; border: 0; padding: 2px 0; font-size: max(11px, calc(13px * var(--mg-scale))); font-weight: 730; text-align: left; overflow-wrap: anywhere; }
 .root .name:hover { text-decoration: underline; text-underline-offset: 2px; }

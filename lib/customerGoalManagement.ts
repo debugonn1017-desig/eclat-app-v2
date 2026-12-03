@@ -31,6 +31,8 @@ export function customerGoalManagementTargets(goal: CustomerMonthlyGoal | null, 
   return goal ?? { target_sales: defaultTargetSales, target_visits: 1 }
 }
 
+export const GOAL_MANAGEMENT_GAP_COLORS = { shortfall: '#a71932', achieved: '#245f4d' } as const
+
 export const GOAL_MANAGEMENT_REGIONS = ['福岡県内', '県外', '未設定'] as const
 export type GoalManagementRegion = typeof GOAL_MANAGEMENT_REGIONS[number]
 

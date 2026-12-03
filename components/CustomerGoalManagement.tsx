@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Customer, PlannedVisit } from '@/types'
-import { compareCustomerGoalManagementRows, customerGoalManagementRegion, customerGoalManagementTargets, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
+import { compareCustomerGoalManagementRows, customerGoalManagementRegion, customerGoalManagementTargets, GOAL_MANAGEMENT_GAP_COLORS, GOAL_MANAGEMENT_REGIONS, type CustomerGoalManagementRow, type GoalManagementRegion, type GoalManagementVisit } from '@/lib/customerGoalManagement'
 import { goalDifference, validGoalMonth, type CustomerGoalInput } from '@/lib/starCustomerGoals'
 import { getMonthEndDateJST, todayJST } from '@/lib/dateUtils'
 import { useCustomerCardGesture } from '@/hooks/useCustomerCardGesture'
@@ -87,11 +87,16 @@ type RowControls = {
   onEvent: (checked: boolean) => void
 }
 
-function Gap({ target, actual, format }: { target?: number | null; actual: number; format: (n: number) => string }) {
+function Gap({ target, actual, format, showRemainingPrefix = false }: {
+  target?: number | null
+  actual: number
+  format: (n: number) => string
+  showRemainingPrefix?: boolean
+}) {
   const { remaining, exceeded, achieved } = goalDifference(target, actual)
   if (remaining === null) return <span className={styles.muted}>—</span>
   if (achieved) return <b className={styles.achieved}>{exceeded > 0 ? `+${format(exceeded)}` : '達成'}</b>
-  return <span>{format(remaining)}</span>
+  return <span className={styles.shortfall}>{showRemainingPrefix && 'あと '}{format(remaining)}</span>
 }
 
 function CustomerHeading({ row, controls, mobile = false }: { row: CustomerGoalManagementRow; controls: RowControls; mobile?: boolean }) {
@@ -137,7 +142,7 @@ function MobileCard({ row, plans, controls }: { row: CustomerGoalManagementRow; 
       ] as const).map(([label, target, actual, format]) => <div key={label}>
         <span className={styles.muted}>{label}目標{!row.goal && label === '売上' ? '（初期値）' : ''} / 実績</span>
         <p><b>{target == null ? '未設定' : format(target)}</b><span className={styles.muted}> / {format(actual)}</span></p>
-        {target != null && <span className={styles.muted}>{actual < target && 'あと '}<Gap target={target} actual={actual} format={format}/></span>}
+        {target != null && <span className={styles.muted}><Gap target={target} actual={actual} format={format} showRemainingPrefix/></span>}
       </div>)}
     </div>
     {row.goal?.note && <p className={styles.mobileNote} title={row.goal.note}><span className={styles.muted}>備考</span> {row.goal.note}</p>}
@@ -334,7 +339,13 @@ export default function CustomerGoalManagement(p: CustomerGoalManagementProps) {
   const period = [p.periodStart, p.periodEnd].filter(Boolean).map(shortDate).join('〜')
 
   return <section ref={rootRef} className={styles.root} data-customer-goal-management data-display={device}
-    style={{ '--mg-scale': activeZoom / 100, '--mg-sheet-width': `${sheetWidth}px`, '--mg-region-width': `${widths[0]}px` } as CSSProperties}>
+    style={{
+      '--mg-scale': activeZoom / 100,
+      '--mg-sheet-width': `${sheetWidth}px`,
+      '--mg-region-width': `${widths[0]}px`,
+      '--mg-gap-shortfall': GOAL_MANAGEMENT_GAP_COLORS.shortfall,
+      '--mg-gap-achieved': GOAL_MANAGEMENT_GAP_COLORS.achieved,
+    } as CSSProperties}>
     <div className={styles.heading}>
       <div><h2>{p.castName}の目標・実績管理</h2><p>{period ? `抽出期間 ${period}の実来店` : '当月・先月・先々月の実来店'} · ⭐️付きの本指名は期間外も表示 · {p.rows.length}名</p></div>
       <div className={styles.controls}>

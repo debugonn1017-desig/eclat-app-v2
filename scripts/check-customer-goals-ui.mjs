@@ -12,6 +12,12 @@ const errors = []
 const managementTab = page => page.getByRole('button', { name: '目標・実績管理', exact: true })
 const showLegacyAll = page => page.getByRole('button', { name: /⭐️全員表示/ }).click()
 const noVisitId = '56'
+const shortfallInk = 'rgb(167, 25, 50)'
+const achievedInk = 'rgb(36, 95, 77)'
+const neutralInk = 'rgb(108, 85, 101)'
+const textInk = locator => locator.evaluate(element => getComputedStyle(element).color)
+const goalGaps = row => row.getByRole('cell').evaluateAll(cells => cells.slice(9, 11)
+  .map(cell => [cell.textContent, getComputedStyle(cell.firstElementChild ?? cell).color]))
 async function seedNoVisitCustomer(page) {
   const response = await page.request.put(`${origin}/fixture/customers/${noVisitId}`, {
     data: { lastVisit: null, visitRecords: [], total: 0, count: 0, average: 0 },
@@ -51,7 +57,7 @@ try {
   const noVisitTarget = noVisitRow.getByRole('button', { name: /の目標売上・予定$/ })
   assert.match(await noVisitTarget.textContent(), /¥60,000.*初期値/)
   assert.equal(await noVisitRow.getByRole('button', { name: /の目標回数・予定$/ }).textContent(), '1回')
-  assert.deepEqual(await noVisitRow.getByRole('cell').allTextContents().then(cells => cells.slice(9, 11)), ['¥60,000', '1回'])
+  assert.deepEqual(await goalGaps(noVisitRow), [['¥60,000', shortfallInk], ['1回', shortfallInk]])
   await noVisitTarget.click()
   const noVisitEditor = desktop.getByRole('dialog', { name: 'お客様56 · 目標と予定' })
   assert.equal(await noVisitEditor.getByLabel('目標売上（円）').inputValue(), '60000')
@@ -63,12 +69,17 @@ try {
   await desktop.evaluate(id => {
     window.print = () => {
       const row = document.querySelector(`[data-customer-goal-management-print-report] [data-report-customer="${id}"]`)
+      const achieved = document.querySelector('[data-customer-goal-management-print-report] [data-report-customer="6"]')
       document.body.dataset.printNoVisit = JSON.stringify(row && [...row.cells].slice(2, 11).map(cell => cell.textContent))
+      document.body.dataset.printGoalGapInk = JSON.stringify([row.cells[9], row.cells[10], achieved.cells[10]]
+        .map(cell => [cell.textContent, getComputedStyle(cell).color]))
     }
   }, noVisitId)
   await desktop.getByRole('button', { name: '印刷', exact: true }).click()
   await desktop.waitForFunction(() => document.body.dataset.printNoVisit)
   assert.deepEqual(await desktop.locator('body').getAttribute('data-print-no-visit').then(JSON.parse), ['—', '¥0', '¥0', '¥60,000', '1回', '¥0', '0回', '¥60,000', '1回'])
+  assert.deepEqual(await desktop.locator('body').getAttribute('data-print-goal-gap-ink').then(JSON.parse),
+    [['¥60,000', shortfallInk], ['1回', shortfallInk], ['達成', achievedInk]])
   const goalDownload = desktop.waitForEvent('download')
   await desktop.getByRole('button', { name: 'PDF保存', exact: true }).click()
   assert.match((await goalDownload).suggestedFilename(), /目標実績管理\.pdf$/)
@@ -87,6 +98,14 @@ try {
   await desktop.keyboard.press('Escape')
   await noVisitEditor.waitFor({ state: 'hidden' })
   assert.equal(await noVisitTarget.textContent(), '¥10,000')
+  await noVisitTarget.click()
+  await noVisitEditor.getByLabel('目標売上（円）').fill('')
+  await noVisitEditor.getByLabel('目標来店回数').fill('0')
+  await noVisitEditor.getByRole('button', { name: '目標を保存' }).click()
+  await noVisitEditor.getByText('目標を保存しました').waitFor()
+  await desktop.keyboard.press('Escape')
+  await noVisitEditor.waitFor({ state: 'hidden' })
+  assert.deepEqual(await goalGaps(noVisitRow), [['—', neutralInk], ['達成', achievedInk]])
   const noGoalRow = sheet.locator('[data-customer-id="6"]')
   const addWithoutGoal = noGoalRow.getByRole('button', { name: '小林さん 2回目の来店予定を登録' })
   await addWithoutGoal.waitFor()
@@ -107,6 +126,14 @@ try {
   assert.equal(await noGoalRow.getByRole('button', { name: '小林さんの目標回数・予定' }).textContent(), '1回')
   assert.equal(await noGoalRow.getByRole('button', { name: '小林さん 3回目の来店予定を登録' }).isEnabled(), true)
   await desktop.screenshot({ path: out + '/management-visit-status.png' })
+  await noGoalRow.getByRole('button', { name: '小林さんの目標回数・予定' }).click()
+  const exceededEditor = desktop.getByRole('dialog', { name: '小林さん · 目標と予定' })
+  await exceededEditor.getByLabel('目標来店回数').fill('0')
+  await exceededEditor.getByRole('button', { name: '目標を保存' }).click()
+  await exceededEditor.getByText('目標を保存しました').waitFor()
+  await desktop.keyboard.press('Escape')
+  await exceededEditor.waitFor({ state: 'hidden' })
+  assert.deepEqual(await goalGaps(noGoalRow), [['¥60,000', shortfallInk], ['+1回', achievedInk]])
   await desktop.close()
 
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: true })
@@ -120,6 +147,10 @@ try {
   const noVisitCard = page.locator(`[data-customer-goal-management] [data-customer-id="${noVisitId}"]`)
   await noVisitCard.waitFor()
   assert.match(await noVisitCard.innerText(), /最終 —[\s\S]*売上目標（初期値） \/ 実績[\s\S]*¥60,000 \/ ¥0[\s\S]*あと ¥60,000[\s\S]*来店目標 \/ 実績[\s\S]*1回 \/ 0回[\s\S]*あと 1回/)
+  assert.equal(await textInk(noVisitCard.getByText('あと ¥60,000', { exact: true }).last()), shortfallInk)
+  assert.equal(await textInk(noVisitCard.getByText('あと 1回', { exact: true }).last()), shortfallInk)
+  const achievedCard = page.locator('[data-customer-goal-management] [data-customer-id="6"]')
+  assert.equal(await textInk(achievedCard.getByText('達成', { exact: true }).last()), achievedInk)
   await noVisitCard.getByRole('button', { name: /の目標・予定$/ }).click()
   const mobileDefaultEditor = page.getByRole('dialog', { name: 'お客様56 · 目標と予定' })
   assert.equal(await mobileDefaultEditor.getByLabel('目標売上（円）').inputValue(), '60000')
@@ -198,6 +229,8 @@ try {
   assert.equal(await unsetHeading.getAttribute('aria-expanded'), 'false')
   const savedCard = management.locator('[data-customer-id="3"]')
   assert.match(await savedCard.innerText(), /売上目標 \/ 実績[\s\S]*¥0[\s\S]*来店目標 \/ 実績[\s\S]*未設定/)
+  assert.equal(await textInk(savedCard.getByText('達成', { exact: true }).last()), achievedInk)
+  assert.ok(![shortfallInk, achievedInk].includes(await textInk(savedCard.getByText('未設定', { exact: true }))))
   await savedCard.getByRole('button', { name: /の目標・予定$/ }).click()
   assert.equal(await editor.getByLabel('目標売上（円）').inputValue(), '0')
   assert.equal(await editor.getByLabel('目標来店回数').inputValue(), '')
