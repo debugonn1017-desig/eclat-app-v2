@@ -1,15 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useJstToday } from '@/hooks/useJstToday'
 import { C } from '@/lib/colors'
+import { businessDateJST } from '@/lib/dateUtils'
 import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 import styles from './PlannedVisitsCalendar.module.css'
 
 type Props = {
   month: string
   onChangeMonth: (delta: number) => void
+  castFilter: string
   onOpenCustomer: (customerId: string) => void
+  onAddPlan?: (date: string) => void
+  focusDate?: string
   revision: number
 }
 
@@ -40,10 +44,19 @@ function clockTime(value: string | null): string | null {
   return `${match[1].padStart(2, '0')}:${match[2]}`
 }
 
-export default function PlannedVisitsCalendar({ month, onChangeMonth, onOpenCustomer, revision }: Props) {
+function monthLayout(month: string) {
+  const [year, monthNumber] = month.split('-').map(Number)
+  const firstWeekday = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay()
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+  const lastWeek = Math.floor((firstWeekday + daysInMonth - 1) / 7)
+  return { year, monthNumber, firstWeekday, daysInMonth, lastWeek }
+}
+
+export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter, onOpenCustomer, onAddPlan, focusDate, revision }: Props) {
   const today = useJstToday()
-  const dayPanel = useRef<HTMLElement>(null)
-  const [selectedDates, setSelectedDates] = useState<Record<string, string>>({})
+  const businessDate = today ? businessDateJST() : null
+  const [selectedWeeks, setSelectedWeeks] = useState<Record<string, number>>({})
+  const [lastFocusDate, setLastFocusDate] = useState<string>()
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [refresh, setRefresh] = useState(0)
   const scope = month
@@ -87,15 +100,24 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, onOpenCust
     }
   }, [reload])
 
-  const plans = snapshot?.scope === scope ? snapshot.plans : undefined
+  const fetchedPlans = snapshot?.scope === scope ? snapshot.plans : undefined
+  const plans = useMemo(() => {
+    return castFilter ? fetchedPlans?.filter(plan => plan.cast_name === castFilter) : fetchedPlans
+  }, [castFilter, fetchedPlans])
   const loading = snapshot?.requestKey !== requestKey
   const error = snapshot?.requestKey === requestKey ? snapshot.error : undefined
-  const [year, monthNumber] = month.split('-').map(Number)
-  const firstWeekday = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay()
-  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
-  const selectedDate = selectedDates[month] ?? (today?.startsWith(`${month}-`) ? today : `${month}-01`)
-  const selectedDay = Number(selectedDate.slice(-2))
-  const selectedWeekday = WEEKDAYS[(firstWeekday + selectedDay - 1) % 7]
+  const { year, monthNumber, firstWeekday, daysInMonth, lastWeek } = monthLayout(month)
+  if (focusDate !== lastFocusDate && (!focusDate || focusDate.startsWith(`${month}-`))) {
+    setLastFocusDate(focusDate)
+    const focusDay = Number(focusDate?.slice(-2))
+    if (focusDay >= 1 && focusDay <= daysInMonth) {
+      setSelectedWeeks(previous => ({ ...previous, [month]: Math.floor((firstWeekday + focusDay - 1) / 7) }))
+    }
+  }
+  const defaultDay = businessDate?.startsWith(`${month}-`) ? Number(businessDate.slice(-2)) : 1
+  const week = selectedWeeks[month] ?? Math.floor((firstWeekday + defaultDay - 1) / 7)
+  const weekStart = Math.max(1, week * 7 - firstWeekday + 1)
+  const weekEnd = Math.min(daysInMonth, (week + 1) * 7 - firstWeekday)
 
   const plansByDate = useMemo(() => {
     const byDate = new Map<string, PlannedVisitCalendarItem[]>()
@@ -106,19 +128,23 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, onOpenCust
     }
     for (const day of byDate.values()) {
       day.sort((left, right) =>
-        (clockTime(left.planned_time) ?? '99:99').localeCompare(clockTime(right.planned_time) ?? '99:99')
+        Number(Boolean(right.has_douhan)) - Number(Boolean(left.has_douhan))
+        || (clockTime(left.planned_time) ?? '99:99').localeCompare(clockTime(right.planned_time) ?? '99:99')
         || left.cast_name.localeCompare(right.cast_name, 'ja')
         || left.id - right.id)
     }
     return byDate
   }, [plans])
-  const selectedPlans = plansByDate.get(selectedDate) ?? NO_PLANS
 
-  const selectDate = (date: string) => {
-    setSelectedDates(previous => ({ ...previous, [month]: date }))
-    if (window.matchMedia('(max-width: 767px)').matches) {
-      dayPanel.current?.scrollIntoView({ block: 'nearest' })
+  const changeWeek = (delta: -1 | 1) => {
+    const nextWeek = week + delta
+    if (nextWeek >= 0 && nextWeek <= lastWeek) {
+      setSelectedWeeks(previous => ({ ...previous, [month]: nextWeek }))
+      return
     }
+    const nextMonth = new Date(Date.UTC(year, monthNumber - 1 + delta, 1)).toISOString().slice(0, 7)
+    setSelectedWeeks(previous => ({ ...previous, [nextMonth]: delta < 0 ? monthLayout(nextMonth).lastWeek : 0 }))
+    onChangeMonth(delta)
   }
 
   return (
@@ -135,7 +161,7 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, onOpenCust
         </div>
         <div className={styles.scope}>
           <span>
-            全キャスト
+            {castFilter || '全キャスト'}
             {plans && <span className={styles.monthTotal}> · {plans.length}件</span>}
           </span>
           <button type="button" className={styles.refreshButton} onClick={reload} disabled={loading}>再取得</button>
@@ -144,65 +170,80 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, onOpenCust
 
       {error && <p className={styles.error} role="alert">{error}。{plans && '前回の取得内容を表示しています。'}</p>}
       {loading && <p className={styles.status} role="status">{plans ? '来店予定を更新中…' : '来店予定を取得中…'}</p>}
+      {plans?.length === 0 && <p className={styles.empty}>この月の来店予定はありません</p>}
 
-      <div className={styles.layout}>
-        <div className={styles.monthGrid}>
-          {WEEKDAYS.map(day => <span key={day} className={styles.weekday}>{day}</span>)}
-          {Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
-          {Array.from({ length: daysInMonth }, (_, index) => {
-            const day = index + 1
-            const date = `${month}-${String(day).padStart(2, '0')}`
-            const count = plansByDate.get(date)?.length ?? 0
-            return (
-              <button
-                key={date}
-                type="button"
-                className={styles.day}
-                aria-label={`${monthNumber}月${day}日${plans ? `、来店予定${count}件` : ''}`}
-                aria-current={date === today ? 'date' : undefined}
-                aria-pressed={date === selectedDate}
-                onClick={() => selectDate(date)}
-              >
-                <span className={styles.dayNumber}>{day}</span>
-                {count > 0 && <span className={styles.count}>{count}件</span>}
-              </button>
-            )
-          })}
-        </div>
+      <div className={styles.weekNavigation} aria-label="表示する週">
+        <button type="button" className={styles.monthButton} onClick={() => changeWeek(-1)} aria-label="前の週">
+          <span aria-hidden="true">‹</span>
+        </button>
+        <span aria-live="polite">{monthNumber}月{weekStart}日{weekEnd !== weekStart && `〜${weekEnd}日`}</span>
+        <button type="button" className={styles.monthButton} onClick={() => changeWeek(1)} aria-label="次の週">
+          <span aria-hidden="true">›</span>
+        </button>
+      </div>
 
-        <section ref={dayPanel} className={styles.dayPanel} aria-label={`${monthNumber}月${selectedDay}日の来店予定`}>
-          <div className={styles.dayHeading}>
-            <h3>{monthNumber}月{selectedDay}日（{selectedWeekday}）</h3>
-            {plans && <span className={styles.dayTotal}>{selectedPlans.length}件</span>}
-          </div>
-          {plans && (selectedPlans.length === 0 ? <p className={styles.empty}>
-            {plans.length === 0 ? 'この月の来店予定はありません' : 'この日の来店予定はありません'}
-          </p> : (
-            <ul className={styles.planList}>
-              {selectedPlans.map(plan => {
-                const time = clockTime(plan.planned_time)
-                return (
-                  <li key={plan.id} className={styles.plan} data-planned-visit-id={plan.id}>
-                    {time
-                      ? <time className={styles.time} dateTime={`${plan.planned_date}T${time}`}>{time}</time>
-                      : <span className={styles.unknownTime}>時刻未定</span>}
-                    <div className={styles.planDetails}>
-                      <button type="button" className={styles.customer} onClick={() => onOpenCustomer(plan.customer_id)}>
-                        {plan.customer_name || '名前未登録'}
-                      </button>
-                      <div className={styles.meta}>
-                        <span>{plan.cast_name || '担当未設定'}</span>
-                        <span>{plan.party_size == null ? '人数未定' : `${plan.party_size}名`}</span>
+      <div className={styles.monthGrid}>
+        {WEEKDAYS.map(day => <span key={day} className={styles.weekday}>{day}</span>)}
+        {Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} className={styles.blankDay} aria-hidden="true" />)}
+        {Array.from({ length: daysInMonth }, (_, index) => {
+          const day = index + 1
+          const date = `${month}-${String(day).padStart(2, '0')}`
+          const dayPlans = plansByDate.get(date) ?? NO_PLANS
+          const weekday = WEEKDAYS[(firstWeekday + index) % 7]
+          return (
+            <section
+              key={date}
+              className={styles.day}
+              data-planned-date={date}
+              data-current-week={day >= weekStart && day <= weekEnd}
+              aria-label={`${monthNumber}月${day}日の来店予定`}
+            >
+              <header className={styles.dayHeading}>
+                <h3>
+                  <time dateTime={date} aria-current={today === date ? 'date' : undefined}>
+                    {day}日<span className={styles.dayWeekday}>（{weekday}）</span>
+                  </time>
+                </h3>
+                {dayPlans.length > 0 && <span className={styles.dayTotal}>{dayPlans.length}件</span>}
+                {onAddPlan && businessDate && date >= businessDate && (
+                  <button
+                    type="button"
+                    className={styles.addButton}
+                    aria-label={`${monthNumber}月${day}日の来店予定を追加`}
+                    onClick={() => { if (date >= businessDateJST()) onAddPlan(date) }}
+                  >
+                    <span aria-hidden="true">+</span>
+                  </button>
+                )}
+              </header>
+              {dayPlans.length > 0 && <ul className={styles.planList}>
+                {dayPlans.map(plan => {
+                  const time = clockTime(plan.planned_time)
+                  return (
+                    <li key={plan.id} className={styles.plan} data-planned-visit-id={plan.id} data-douhan={Boolean(plan.has_douhan)}>
+                      <div className={styles.planLabels}>
+                        {time
+                          ? <time className={styles.time} dateTime={`${date}T${time}`}>{time}</time>
+                          : <span className={styles.unknownTime}>時刻未定</span>}
                         {plan.has_douhan && <span className={styles.douhan}>同伴</span>}
                       </div>
-                      {plan.memo?.trim() && <p className={styles.memo}>{plan.memo}</p>}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          ))}
-        </section>
+                      <div className={styles.planDetails}>
+                        <button type="button" className={styles.customer} onClick={() => onOpenCustomer(plan.customer_id)}>
+                          {plan.customer_name || '名前未登録'}
+                        </button>
+                        <div className={styles.meta}>
+                          <span>{plan.cast_name || '担当未設定'}</span>
+                          <span>{plan.party_size == null ? '人数未定' : `${plan.party_size}名`}</span>
+                        </div>
+                        {plan.memo?.trim() && <p className={styles.memo}>{plan.memo}</p>}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>}
+            </section>
+          )
+        })}
       </div>
     </section>
   )

@@ -23,7 +23,7 @@ function load(path, mocks = {}, globals = {}) {
 
 const goalHelpers = load('lib/starCustomerGoals.ts')
 const staff = { id: 'staff', role: 'admin', is_owner: false }
-const cast = { id: 'cast-a', role: 'cast', cast_name: '担当A' }
+const cast = { id: '11111111-1111-4111-8111-111111111111', role: 'cast', cast_name: '担当A', is_active: true }
 const calendarPath = '?calendar=1&month=2026-12'
 const beforeCutoff = '2026-12-02T18:59:59Z'
 const afterCutoff = '2026-12-02T19:00:00Z'
@@ -37,19 +37,34 @@ function plan(id, overrides = {}) {
   }
 }
 
-function fixture({ profile = staff, canView = true, rows = [], now = beforeCutoff, dbError = null } = {}) {
+function fixture({
+  profile = staff, canView = true, canEdit = true, rows = [], now = beforeCutoff, dbError = null,
+  customer = { id: 500, cast_name: cast.cast_name }, assignedCast = cast,
+} = {}) {
   const permissions = []
   const cursors = []
+  const inserts = []
   let tableQueries = 0
 
   function from(table) {
     tableQueries++
+    if (table === 'customers' || table === 'profiles') {
+      let row = table === 'customers' ? customer : assignedCast
+      return {
+        select(columns) { assert.equal(columns, 'cast_name'); return this },
+        eq(column, expected) { if (row?.[column] !== expected) row = null; return this },
+        async maybeSingle() { return { data: row, error: null } },
+        single() { return this.maybeSingle() },
+      }
+    }
     assert.equal(table, 'planned_visits')
     let matching = rows.slice()
     let fields = []
+    let inserted = null
     const value = (row, column) => column.split('.').reduce((data, key) => data?.[key], row)
     const query = {
       select(columns) {
+        if (inserted) return this
         const [planFields, customerFields] = columns.split(',customers!inner(')
         assert.equal(customerFields, 'customer_name,cast_name)')
         fields = [...planFields.split(','), 'customers']
@@ -62,6 +77,13 @@ function fixture({ profile = staff, canView = true, rows = [], now = beforeCutof
       order(column) { matching.sort((a, b) => value(a, column) > value(b, column) ? 1 : -1); return this },
       limit(count) { assert.equal(count, 200); matching = matching.slice(0, count); return this },
       update() { assert.fail('Opening the calendar must not update expired plans') },
+      insert(values) {
+        assert.equal(values.length, 1)
+        inserted = Object.fromEntries(Object.entries(values[0]))
+        inserts.push(inserted)
+        return this
+      },
+      async single() { return { data: { id: 880, ...inserted }, error: null } },
       then(resolve) {
         const data = dbError ? null : matching.map(row => Object.fromEntries(fields.map(key => [key, row[key]])))
         return Promise.resolve({ data, error: dbError }).then(resolve)
@@ -70,22 +92,34 @@ function fixture({ profile = staff, canView = true, rows = [], now = beforeCutof
     return query
   }
 
-  const { GET } = load('app/api/planned-visits/route.ts', {
+  class FixedDate extends Date {
+    constructor(...values) { super(...(values.length ? values : [now])) }
+    static now() { return Date.parse(now) }
+  }
+  const { GET, POST } = load('app/api/planned-visits/route.ts', {
     'next/server': { NextResponse: Response },
     '@/lib/auth': {
       requireUser: async () => {
         if (!profile) throw new Error('UNAUTHENTICATED')
         return profile
       },
-      checkPermission: async permission => { permissions.push(permission); return canView },
+      checkPermission: async permission => {
+        permissions.push(permission)
+        return permission === '顧客.編集' ? canEdit : canView
+      },
     },
     '@/lib/supabase/server': { createClient: async () => ({ from }) },
     '@/lib/starCustomerGoals': goalHelpers,
-  }, { Date: class extends Date { static now() { return Date.parse(now) } }, Error, URL })
+    '@/lib/dateUtils': load('lib/dateUtils.ts', {}, { Date: FixedDate }),
+  }, { Date: FixedDate, Error, URL })
 
   return {
     read: (path = calendarPath) => GET(new Request(`https://eclat.test/api/planned-visits${path}`)),
+    post: (body, path = '?calendar=1') => POST(new Request(`https://eclat.test/api/planned-visits${path}`, {
+      method: 'POST', body: JSON.stringify(body),
+    })),
     cursors,
+    inserts,
     permissions,
     get tableQueries() { return tableQueries },
   }
@@ -163,4 +197,70 @@ test('calendar rejects wrong filters, unauthenticated or forbidden users, and re
   }
   const failed = fixture({ dbError: { message: 'read failed' } })
   assert.equal((await failed.read()).status, 500)
+})
+
+const planInput = {
+  customer_id: '500', cast_id: cast.id, planned_date: '2026-12-03', planned_time: '21:30',
+  party_size: 2, has_douhan: true, memo: ' 予定のメモ\n連絡済み  ',
+}
+
+test('calendar registration saves only an ordinary pending plan for the current active cast', async () => {
+  const env = fixture()
+  const result = await env.post({ ...planInput, status: '来店済み', visit_id: 3 })
+  assert.equal(result.status, 201)
+  const expected = { ...planInput, customer_id: 500, memo: '予定のメモ\n連絡済み', status: '予定' }
+  assert.deepEqual(await result.json(), { id: 880, ...expected })
+  assert.deepEqual(env.inserts, [expected])
+  assert.deepEqual(env.permissions, ['顧客.閲覧', '顧客.編集'])
+
+  const owner = fixture({ profile: { ...staff, is_owner: true }, canView: false, canEdit: false })
+  const response = await owner.post({ ...planInput, customer_id: 500, planned_time: null, party_size: null, has_douhan: false, memo: ' ' })
+  assert.equal(response.status, 201)
+  assert.deepEqual(await response.json(), { ...expected, id: 880, planned_time: null, party_size: null, has_douhan: false, memo: null })
+  assert.deepEqual(owner.permissions, [])
+})
+
+test('calendar registration requires both staff permissions and rejects stale customer assignment', async () => {
+  for (const options of [{ profile: cast }, { profile: { ...cast, is_owner: true } }, { canEdit: false }, { canView: false }]) {
+    const env = fixture(options)
+    assert.equal((await env.post(planInput)).status, 403)
+    assert.equal(env.tableQueries, 0)
+    assert.deepEqual(env.inserts, [])
+  }
+  assert.equal((await fixture({ profile: null }).post(planInput)).status, 401)
+
+  for (const options of [{ customer: { id: 500, cast_name: '別の担当' } }, { assignedCast: { ...cast, is_active: false } }]) {
+    const env = fixture(options)
+    assert.equal((await env.post(planInput)).status, 409)
+    assert.deepEqual(env.inserts, [])
+  }
+  assert.equal((await fixture({ customer: null }).post(planInput)).status, 404)
+})
+
+test('calendar registration validates input before database work and follows the 04:00 business date', async () => {
+  const env = fixture()
+  for (const invalid of [
+    { customer_id: '5e2' }, { customer_id: Number.MAX_SAFE_INTEGER + 1 }, { cast_id: 'bad-id' },
+    { planned_date: '2026-12-01' }, { planned_date: '2027-02-29' }, { planned_time: '24:00' },
+    { party_size: 0 }, { party_size: 1000 }, { party_size: 1.5 }, { party_size: '2' },
+    { has_douhan: 'true' }, { memo: '字'.repeat(2001) },
+  ]) {
+    assert.equal((await env.post({ ...planInput, ...invalid })).status, 400, JSON.stringify(Object.keys(invalid)))
+  }
+  assert.equal(env.tableQueries, 0)
+  assert.deepEqual(env.inserts, [])
+
+  const sameBusinessDay = { ...planInput, planned_date: '2026-12-02', party_size: 999 }
+  assert.equal((await fixture().post(sameBusinessDay)).status, 201)
+  assert.equal((await fixture({ now: afterCutoff }).post(sameBusinessDay)).status, 400)
+})
+
+test('the existing registration path still works for a cast customer', async () => {
+  const env = fixture({ profile: cast })
+  const response = await env.post({ ...planInput, planned_date: '2026-12-01', party_size: '2' }, '')
+  assert.equal(response.status, 201)
+  assert.deepEqual(env.inserts, [{
+    ...planInput, customer_id: 500, planned_date: '2026-12-01', party_size: 2, status: '予定',
+  }])
+  assert.deepEqual(env.permissions, [])
 })

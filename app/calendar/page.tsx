@@ -16,6 +16,7 @@ import NotificationBell from '@/components/NotificationBell'
 import CustomerDetailPanel from '@/components/CustomerDetailPanel'
 import CustomerActionCardShell from '@/components/CustomerActionCardShell'
 import CustomerReplyBadge from '@/components/CustomerReplyBadge'
+import PlannedVisitCreateDialog from '@/components/PlannedVisitCreateDialog'
 import PlannedVisitsCalendar from '@/components/PlannedVisitsCalendar'
 import { useViewMode } from '@/hooks/useViewMode'
 import {
@@ -114,9 +115,12 @@ export default function CalendarPage() {
   const [loaded, setLoaded] = useState(false)
   const [calendarView, setCalendarView] = useState<'history' | 'planned'>('history')
   const [plannedRevision, setPlannedRevision] = useState(0)
+  const [plannedDateToCreate, setPlannedDateToCreate] = useState<string | null>(null)
+  const [lastSavedPlan, setLastSavedPlan] = useState<{ date: string; castName: string } | null>(null)
   const showPlanned = calendarView === 'planned' && me?.canViewPlannedVisits === true
   // admin/owner 用: カレンダー上で「全体 / 特定キャスト」を切り替え
   const [castFilter, setCastFilter] = useState<string>('')
+  const [plannedCastFilter, setPlannedCastFilter] = useState('')
   const [castOptions, setCastOptions] = useState<{ id: string; cast_name: string; cast_tier: CastTier | null }[]>([])
 
   // 対象月（YYYY-MM）
@@ -548,10 +552,49 @@ export default function CalendarPage() {
   ].filter(Boolean).length
 
   // PC + admin/owner のとき左側に層別キャストサイドバーを出す
-  const showSidebar = !showPlanned && isPC && me && me.role !== 'cast' && castOptions.length > 0
+  const showSidebar = isPC && me && me.role !== 'cast' && castOptions.length > 0
+  const activeCast = showPlanned ? plannedCastFilter : castFilter
+  const setActiveCast = showPlanned ? setPlannedCastFilter : setCastFilter
+  const castGroups = [...CAST_TIER_GROUPS, null].map(tier => ({
+    label: tier ?? '未設定',
+    casts: castOptions.filter(cast => cast.cast_tier === tier),
+  })).filter(group => group.casts.length > 0)
+  const castSelector = me && me.role !== 'cast' && !showSidebar && (
+    <div style={{ marginBottom: 12 }}>
+      <select
+        aria-label={showPlanned ? '来店予定の表示キャスト' : '接客履歴の表示キャスト'}
+        value={activeCast}
+        onChange={event => setActiveCast(event.target.value)}
+        style={{
+          width: '100%', padding: '11px 14px', fontSize: 16,
+          background: C.white, color: C.dark,
+          border: `1px solid ${C.border}`, borderRadius: 14,
+          fontFamily: 'inherit', cursor: 'pointer',
+        }}
+      >
+        <option value="">店舗全体（全キャスト）</option>
+        {castGroups.map(group => (
+          <optgroup key={group.label} label={group.label}>
+            {group.casts.map(cast => <option key={cast.id} value={cast.cast_name}>{cast.cast_name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </div>
+  )
   const closeCustomerDetail = () => {
     setSelectedCustomerId(null)
     if (showPlanned) setPlannedRevision(value => value + 1)
+  }
+  const openPlannedVisitForm = (date: string) => {
+    setLastSavedPlan(null)
+    setPlannedDateToCreate(date)
+  }
+  const handlePlannedVisitSaved = (plan: { date: string; castName: string }) => {
+    setPlannedDateToCreate(null)
+    setLastSavedPlan(plan)
+    setMonth(plan.date.slice(0, 7))
+    setPlannedCastFilter(current => current ? plan.castName : '')
+    setPlannedRevision(value => value + 1)
   }
   const sidebarWidth = 200
 
@@ -564,7 +607,7 @@ export default function CalendarPage() {
     }}>
       {/* ─── 層別キャストサイドバー（PC + 管理者のみ） ─── */}
       {showSidebar && (
-        <div style={{
+        <aside aria-label="キャスト一覧" style={{
           width: sidebarWidth, minWidth: sidebarWidth,
           background: C.headerBg,
           borderRight: `1px solid ${C.border}`,
@@ -576,29 +619,25 @@ export default function CalendarPage() {
             fontSize: 'var(--text-caption, 11px)', letterSpacing: 'normal', color: C.pinkMuted, fontWeight: 600,
           }}>キャスト一覧</div>
           {/* 店舗全体トグル */}
-          <div
-            onClick={() => setCastFilter('')}
+          <button
+            type="button"
+            aria-pressed={activeCast === ''}
+            onClick={() => setActiveCast('')}
             style={{
+              display: 'block', width: '100%', textAlign: 'left', border: 0,
               padding: '10px 12px',
               cursor: 'pointer',
-              background: castFilter === '' ? `linear-gradient(135deg, ${C.pink}, ${C.pinkLight})` : 'transparent',
-              color: castFilter === '' ? '#FFF' : C.dark,
-              borderLeft: castFilter === '' ? `3px solid ${C.pink}` : '3px solid transparent',
-              fontWeight: castFilter === '' ? 700 : 500,
+              background: activeCast === '' ? `linear-gradient(135deg, ${C.pink}, ${C.pinkLight})` : 'transparent',
+              color: activeCast === '' ? '#FFF' : C.dark,
+              borderLeft: activeCast === '' ? `3px solid ${C.pink}` : '3px solid transparent',
+              fontWeight: activeCast === '' ? 700 : 500,
               fontSize: 'var(--text-label, 13px)',
               letterSpacing: 'normal',
               borderBottom: `1px solid ${C.border}`,
             }}
-          >🏠 店舗全体</div>
-          {(() => {
-            const tierGroups = CAST_TIER_GROUPS.map(tier => ({
-              tier,
-              casts: castOptions.filter(c => c.cast_tier === tier),
-            }))
-            const unset = castOptions.filter(c => !c.cast_tier)
-            if (unset.length > 0) tierGroups.push({ tier: '未設定' as never, casts: unset })
-            return tierGroups.filter(g => g.casts.length > 0).map(group => (
-              <div key={group.tier}>
+          >🏠 店舗全体</button>
+          {castGroups.map(group => (
+              <div key={group.label}>
                 <div style={{
                   padding: '8px 12px 4px',
                   fontSize: 'var(--text-caption, 11px)', fontWeight: 600,
@@ -606,36 +645,38 @@ export default function CalendarPage() {
                   borderBottom: `1px solid ${C.border}`,
                   marginTop: '4px',
                 }}>
-                  {group.tier}
+                  {group.label}
                   <span style={{ color: C.pinkMuted, fontWeight: 400, marginLeft: '4px' }}>
                     {group.casts.length}人
                   </span>
                 </div>
                 {group.casts.map(c => {
-                  const isActive = castFilter === c.cast_name
+                  const isActive = activeCast === c.cast_name
                   return (
-                    <div
+                    <button
                       key={c.id}
-                      onClick={() => setCastFilter(c.cast_name)}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setActiveCast(c.cast_name)}
                       style={{
+                        display: 'block', width: '100%', textAlign: 'left', border: 0,
                         padding: '8px 12px',
                         cursor: 'pointer',
                         background: isActive ? `linear-gradient(135deg, ${C.pink}, ${C.pinkLight})` : 'transparent',
                         color: isActive ? '#FFF' : C.dark,
                         borderLeft: isActive ? `3px solid ${C.pink}` : '3px solid transparent',
+                        fontSize: 'var(--text-label, 13px)', fontWeight: isActive ? 600 : 400,
+                        letterSpacing: 'normal', overflowWrap: 'anywhere',
                         transition: 'background 0.15s',
                       }}
                     >
-                      <div style={{ fontSize: 'var(--text-label, 13px)', fontWeight: isActive ? 600 : 400, letterSpacing: 'normal', overflowWrap: 'anywhere' }}>
-                        {c.cast_name}
-                      </div>
-                    </div>
+                      {c.cast_name}
+                    </button>
                   )
                 })}
               </div>
-            ))
-          })()}
-        </div>
+          ))}
+        </aside>
       )}
 
       {/* ─── メインコンテンツ ─── */}
@@ -672,7 +713,7 @@ export default function CalendarPage() {
       </div>
 
       <div style={{
-        maxWidth: isPC ? 1100 : 420,
+        maxWidth: isPC ? (showPlanned ? undefined : 1100) : 420,
         margin: '0 auto',
         padding: '14px 16px',
       }}>
@@ -690,10 +731,18 @@ export default function CalendarPage() {
             })}
           </div>
         )}
-        {showPlanned ? (
+        {showPlanned ? <>
+          {castSelector}
+          {lastSavedPlan?.date.startsWith(`${month}-`) && (
+            <p role="status" style={{ margin: '0 0 10px', color: C.dark2, fontSize: 'var(--text-label, 13px)' }}>
+              {Number(lastSavedPlan.date.slice(5, 7))}月{Number(lastSavedPlan.date.slice(8))}日（{lastSavedPlan.castName}）の来店予定を登録しました
+            </p>
+          )}
           <PlannedVisitsCalendar month={month} onChangeMonth={changeMonth}
-            revision={plannedRevision} onOpenCustomer={setSelectedCustomerId}/>
-        ) : <>
+            revision={plannedRevision} onOpenCustomer={setSelectedCustomerId}
+            castFilter={plannedCastFilter} focusDate={lastSavedPlan?.date}
+            onAddPlan={canManageCustomerActions ? openPlannedVisitForm : undefined} />
+        </> : <>
         {/* 月ナビ（リブランド版：角丸＋桜影） */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -741,33 +790,7 @@ export default function CalendarPage() {
         </div>
 
         {/* admin/owner: キャスト切替セレクト（モバイルのみ・PCはサイドバーで切替） */}
-        {me && me.role !== 'cast' && !showSidebar && (
-          <div style={{ marginBottom: 12 }}>
-            <select
-              value={castFilter}
-              onChange={(e) => setCastFilter(e.target.value)}
-              style={{
-                width: '100%', padding: '11px 36px 11px 14px',
-                fontSize: 16,
-                background: 'rgba(255,255,255,0.95)', color: C.dark,
-                border: `1px solid ${C.border}`,
-                borderRadius: 14,
-                fontFamily: 'inherit', cursor: 'pointer',
-                appearance: 'none',
-                backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23E8879B' stroke-width='1.8'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 14px center',
-                boxShadow: '0 2px 8px rgba(232,135,154,0.08)',
-                outline: 'none',
-              }}
-            >
-              <option value="">店舗全体（全キャスト）</option>
-              {castOptions.map(c => (
-                <option key={c.id} value={c.cast_name}>{c.cast_name}</option>
-              ))}
-            </select>
-          </div>
-        )}
+        {castSelector}
 
         {/* カレンダー（リブランド版：角丸＋柔らか影＋桜土曜） */}
         <div style={{
@@ -1292,6 +1315,16 @@ export default function CalendarPage() {
         </div>
       )}
 
+      {showPlanned && canManageCustomerActions && plannedDateToCreate && (
+        <PlannedVisitCreateDialog
+          date={plannedDateToCreate}
+          castOptions={castOptions}
+          initialCastName={plannedCastFilter}
+          onClose={() => setPlannedDateToCreate(null)}
+          onSaved={handlePlannedVisitSaved}
+        />
+      )}
+
       {/* 顧客詳細オーバーレイ — PCは右からスライド50%、モバイルはフルスクリーン */}
       {selectedCustomerId && (
         <>
@@ -1323,7 +1356,7 @@ export default function CalendarPage() {
                 display: 'flex', alignItems: 'center', gap: 6,
               }}>
                 <span style={{ fontSize: 16 }}>←</span>
-                <span style={{ letterSpacing: '0.05em' }}>当日の一覧へ戻る</span>
+                <span style={{ letterSpacing: '0.05em' }}>{showPlanned ? '来店予定へ戻る' : '当日の一覧へ戻る'}</span>
               </button>
               <span style={{ fontSize: 11, letterSpacing: '0.15em', color: C.dark, fontWeight: 600 }}>
                 顧客詳細

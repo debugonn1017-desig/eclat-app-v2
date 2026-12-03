@@ -3,16 +3,14 @@
 //   GET  /api/planned-visits?cast_id=X&month=YYYY-MM  -> list by cast & month
 //   GET  /api/planned-visits?calendar=1&month=YYYY-MM  -> staff calendar
 //   POST /api/planned-visits  -> create a new planned visit
+//   POST /api/planned-visits?calendar=1  -> create from the staff calendar
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, checkPermission } from '@/lib/auth'
+import { businessDateJST, parseJSTDate, toJSTDateString } from '@/lib/dateUtils'
 import { createClient } from '@/lib/supabase/server'
 import { GOAL_UUID, goalMonthBounds, validGoalMonth } from '@/lib/starCustomerGoals'
 import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
-
-/** 営業日の翌朝04:00（日本時間）を境に、前日分を過去扱いにする。 */
-function planExpirationDateJST() {
-  return new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10)
-}
+import type { PlannedVisit } from '@/types'
 
 async function autoCancelExpired() {
   const supabase = await createClient()
@@ -21,7 +19,7 @@ async function autoCancelExpired() {
     .from('planned_visits')
     .update({ status: 'キャンセル', updated_at: new Date().toISOString() })
     .eq('status', '予定')
-    .lt('planned_date', planExpirationDateJST())
+    .lt('planned_date', businessDateJST())
 }
 
 export async function GET(request: NextRequest) {
@@ -50,7 +48,7 @@ export async function GET(request: NextRequest) {
       }
 
       const { start, end } = goalMonthBounds(month)
-      const cutoff = planExpirationDateJST()
+      const cutoff = businessDateJST()
       const from = start < cutoff ? cutoff : start
       const plans: PlannedVisitCalendarItem[] = []
       let afterId = 0
@@ -88,7 +86,7 @@ export async function GET(request: NextRequest) {
 
       const { start, end } = goalMonthBounds(month)
       // 既存の翌朝04:00締めを表示に適用し、一覧を開くだけでは予定を書き換えない。
-      const cutoffDate = planExpirationDateJST()
+      const cutoffDate = businessDateJST()
       const result: Record<string, unknown>[] = []
       let afterId = 0
       for (;;) {
@@ -180,9 +178,64 @@ export async function GET(request: NextRequest) {
   }
 }
 
+type PlannedVisitInsert = Pick<PlannedVisit,
+  'customer_id' | 'cast_id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'memo' | 'status'
+>
+
+function parseCalendarPlan(body: Record<string, unknown>): PlannedVisitInsert | string {
+  const customerId = typeof body.customer_id === 'string' && /^\d+$/.test(body.customer_id)
+    ? Number(body.customer_id) : body.customer_id
+  if (typeof customerId !== 'number' || !Number.isSafeInteger(customerId) || customerId < 1) {
+    return 'お客様を選択してください'
+  }
+  const castId = body.cast_id
+  if (typeof castId !== 'string' || !GOAL_UUID.test(castId)) return '担当キャストを選択してください'
+
+  const plannedDate = body.planned_date
+  if (typeof plannedDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(plannedDate) || !validGoalMonth(plannedDate.slice(0, 7))) {
+    return '正しい来店予定日を入力してください'
+  }
+  const date = parseJSTDate(plannedDate)
+  if (!Number.isFinite(date.getTime()) || toJSTDateString(date) !== plannedDate) return '正しい来店予定日を入力してください'
+  if (plannedDate < businessDateJST()) return '来店予定日は現在の営業日以降を選んでください'
+
+  const plannedTime = body.planned_time ?? null
+  if (plannedTime !== null && (typeof plannedTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(plannedTime))) {
+    return '来店予定時間は時・分で入力してください'
+  }
+  const partySize = body.party_size ?? null
+  if (partySize !== null && (typeof partySize !== 'number' || !Number.isInteger(partySize) || partySize < 1 || partySize > 999)) {
+    return '人数は1〜999人で入力してください'
+  }
+  if (typeof body.has_douhan !== 'boolean') return '同伴の有無を選んでください'
+
+  const rawMemo = body.memo ?? null
+  if (rawMemo !== null && typeof rawMemo !== 'string') return 'メモは文字で入力してください'
+  const memo = rawMemo?.trim() || null
+  if (memo && memo.length > 2000) return 'メモは2000文字以内で入力してください'
+
+  return {
+    customer_id: customerId, cast_id: castId, planned_date: plannedDate, planned_time: plannedTime,
+    party_size: partySize, has_douhan: body.has_douhan, memo, status: '予定',
+  }
+}
+
+async function insertPlannedVisit(supabase: Awaited<ReturnType<typeof createClient>>, payload: PlannedVisitInsert) {
+  const { data, error } = await supabase.from('planned_visits').insert([payload]).select().single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json(data, { status: 201 })
+}
+
 export async function POST(request: Request) {
   try {
     const profile = await requireUser()
+    const isCalendar = new URL(request.url).searchParams.get('calendar') === '1'
+    if (isCalendar && profile.role !== 'admin') {
+      return NextResponse.json({ error: '来店予定カレンダーはスタッフ専用です' }, { status: 403 })
+    }
+    if (isCalendar && !profile.is_owner && !(await checkPermission('顧客.閲覧'))) {
+      return NextResponse.json({ error: '顧客.閲覧 の権限がありません' }, { status: 403 })
+    }
     // ⚠ 権限チェック: スタッフは「顧客.編集」が必要
     if (profile.role === 'admin' && !profile.is_owner) {
       const allowed = await checkPermission('顧客.編集')
@@ -195,6 +248,22 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null)
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: '不正なリクエスト' }, { status: 400 })
+    }
+
+    if (isCalendar) {
+      const payload = parseCalendarPlan(body)
+      if (typeof payload === 'string') return NextResponse.json({ error: payload }, { status: 400 })
+
+      const [customer, cast] = await Promise.all([
+        supabase.from('customers').select('cast_name').eq('id', payload.customer_id).maybeSingle(),
+        supabase.from('profiles').select('cast_name').eq('id', payload.cast_id).eq('role', 'cast').eq('is_active', true).maybeSingle(),
+      ])
+      if (customer.error || cast.error) return NextResponse.json({ error: 'お客様の担当情報を確認できませんでした' }, { status: 500 })
+      if (!customer.data) return NextResponse.json({ error: 'お客様が見つかりません' }, { status: 404 })
+      if (!cast.data?.cast_name || customer.data.cast_name !== cast.data.cast_name) {
+        return NextResponse.json({ error: '現在の担当キャストを確認し、お客様を選び直してください' }, { status: 409 })
+      }
+      return await insertPlannedVisit(supabase, payload)
     }
 
     const customerId = Number(body.customer_id)
@@ -240,7 +309,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const payload = {
+    const payload: PlannedVisitInsert = {
       customer_id: customerId,
       cast_id: castId,
       planned_date: body.planned_date,
@@ -251,17 +320,7 @@ export async function POST(request: Request) {
       status: '予定',
     }
 
-    const { data, error } = await supabase
-      .from('planned_visits')
-      .insert([payload])
-      .select()
-      .single()
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
-    return NextResponse.json(data, { status: 201 })
+    return await insertPlannedVisit(supabase, payload)
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error'
     if (msg === 'UNAUTHENTICATED') {
