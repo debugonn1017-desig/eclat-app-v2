@@ -14,8 +14,7 @@
 }
 
 .monthNavigation,
-.scope,
-.weekNavigation {
+.scope {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -70,29 +69,18 @@
   opacity: 0.65;
 }
 
-.weekNavigation {
-  margin-block-end: 8px;
-  color: var(--calendar-muted);
-  font-size: var(--text-label);
-  font-weight: 600;
-}
-
 .monthGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
 }
 
-.day {
-  border: 1px solid var(--calendar-border);
-  border-radius: 10px;
-  background: var(--calendar-surface);
+.day,
+.blankDay {
   min-inline-size: 0;
 }
 
-.weekday,
-.blankDay,
-.day[data-current-week="false"] {
+.desktopDay {
   display: none;
 }
 
@@ -104,6 +92,72 @@
   font-weight: 600;
 }
 
+.dayButton {
+  display: grid;
+  grid-template-rows: 16px 13px;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 4px 1px;
+  border: 1px solid var(--calendar-border);
+  border-radius: 8px;
+  background: var(--calendar-surface);
+  color: var(--calendar-ink);
+  cursor: pointer;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayNumber {
+  font-size: var(--text-label, 13px);
+  font-weight: 650;
+  line-height: 16px;
+}
+
+.dayCount {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  padding-inline: 2px;
+  border-radius: 4px;
+  background: var(--calendar-accent-light);
+  color: var(--calendar-accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption, 11px);
+  font-weight: 650;
+  line-height: 13px;
+}
+
+.dayButton[aria-current="date"] .dayNumber {
+  color: var(--calendar-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dayButton[aria-pressed="true"] {
+  border-color: var(--calendar-accent);
+  background: var(--calendar-accent-light);
+  color: var(--calendar-accent);
+}
+
+.dayHint {
+  margin: 10px 0 0;
+  color: var(--calendar-muted);
+  font-size: var(--text-small, 12px);
+  text-align: center;
+}
+
+.dayPanel {
+  margin-block-start: 12px;
+  border: 1px solid var(--calendar-border);
+  border-radius: 10px;
+  background: var(--calendar-surface);
+}
+
 .dayHeading {
   display: flex;
   align-items: center;
@@ -112,7 +166,8 @@
   padding: 2px 8px 2px 12px;
 }
 
-.day:has(.planList) .dayHeading {
+.day:has(.planList) .dayHeading,
+.dayPanel:has(.planList) .dayHeading {
   border-block-end: 1px solid var(--calendar-border);
 }
 
@@ -149,6 +204,21 @@
   font: inherit;
   font-size: 19px;
   line-height: 1;
+}
+
+.dayPanel .addButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-inline: 8px;
+  font-size: var(--text-small, 12px);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.dayPanel .addButton span {
+  font-size: 18px;
 }
 
 .planList {
@@ -283,24 +353,22 @@
 }
 
 @container planned-visit-calendar (min-width: 720px) {
-  .weekNavigation,
-  .dayWeekday {
+  .dayButton,
+  .dayWeekday,
+  .dayHint,
+  .dayPanel {
     display: none;
   }
 
-  .weekday,
-  .blankDay,
-  .day[data-current-week="false"] {
+  .desktopDay {
     display: block;
-  }
-
-  .monthGrid {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 4px;
   }
 
   .day {
     min-block-size: 76px;
+    border: 1px solid var(--calendar-border);
+    border-radius: 10px;
+    background: var(--calendar-surface);
   }
 
   .dayHeading {
@@ -364,5 +432,4 @@
   .scope {
     flex: 1 0 100%;
   }
-
 }
