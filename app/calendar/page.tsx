@@ -16,6 +16,7 @@ import NotificationBell from '@/components/NotificationBell'
 import CustomerDetailPanel from '@/components/CustomerDetailPanel'
 import CustomerActionCardShell from '@/components/CustomerActionCardShell'
 import CustomerReplyBadge from '@/components/CustomerReplyBadge'
+import PlannedVisitsCalendar from '@/components/PlannedVisitsCalendar'
 import { useViewMode } from '@/hooks/useViewMode'
 import {
   useCustomerListActions,
@@ -106,9 +107,14 @@ export default function CalendarPage() {
   const supabase = useMemo(() => createClient(), [])
   const { isPC } = useViewMode()
   useScrollTopOnMount()
-  const [me, setMe] = useState<{ id: string; role: 'cast' | 'admin'; is_owner: boolean; cast_name: string | null } | null>(null)
+  const [me, setMe] = useState<{
+    id: string; role: 'cast' | 'admin'; is_owner: boolean; cast_name: string | null; canViewPlannedVisits: boolean
+  } | null>(null)
   const [canManageCustomerActions, setCanManageCustomerActions] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [calendarView, setCalendarView] = useState<'history' | 'planned'>('history')
+  const [plannedRevision, setPlannedRevision] = useState(0)
+  const showPlanned = calendarView === 'planned' && me?.canViewPlannedVisits === true
   // admin/owner 用: カレンダー上で「全体 / 特定キャスト」を切り替え
   const [castFilter, setCastFilter] = useState<string>('')
   const [castOptions, setCastOptions] = useState<{ id: string; cast_name: string; cast_tier: CastTier | null }[]>([])
@@ -162,6 +168,8 @@ export default function CalendarPage() {
         role: me.role as 'cast' | 'admin',
         is_owner: me.is_owner ?? false,
         cast_name: me.cast_name ?? null,
+        canViewPlannedVisits: me.role === 'admin'
+          && (me.is_owner === true || me.permissions?.['顧客.閲覧'] === true),
       })
       setCanManageCustomerActions(
         me.role === 'cast'
@@ -540,7 +548,11 @@ export default function CalendarPage() {
   ].filter(Boolean).length
 
   // PC + admin/owner のとき左側に層別キャストサイドバーを出す
-  const showSidebar = isPC && me && me.role !== 'cast' && castOptions.length > 0
+  const showSidebar = !showPlanned && isPC && me && me.role !== 'cast' && castOptions.length > 0
+  const closeCustomerDetail = () => {
+    setSelectedCustomerId(null)
+    if (showPlanned) setPlannedRevision(value => value + 1)
+  }
   const sidebarWidth = 200
 
   return (
@@ -664,6 +676,24 @@ export default function CalendarPage() {
         margin: '0 auto',
         padding: '14px 16px',
       }}>
+        {me?.canViewPlannedVisits && (
+          <div role="group" aria-label="接客カレンダーの表示" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            {([['history', '接客履歴'], ['planned', '来店予定']] as const).map(([view, label]) => {
+              const active = calendarView === view
+              return (
+                <button key={view} type="button" aria-pressed={active} onClick={() => setCalendarView(view)} style={{
+                  flex: 1, minHeight: 44, borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit',
+                  border: `1px solid ${active ? C.goalAccent : C.border}`, background: active ? C.tagBg : C.white,
+                  color: active ? C.goalAccent : C.dark, fontSize: 14, fontWeight: active ? 700 : 500,
+                }}>{label}</button>
+              )
+            })}
+          </div>
+        )}
+        {showPlanned ? (
+          <PlannedVisitsCalendar month={month} onChangeMonth={changeMonth}
+            revision={plannedRevision} onOpenCustomer={setSelectedCustomerId}/>
+        ) : <>
         {/* 月ナビ（リブランド版：角丸＋桜影） */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -814,6 +844,7 @@ export default function CalendarPage() {
           <span><span style={{ color: C.pink, fontWeight: 700 }}>場</span> 場内</span>
           <span><span style={{ color: C.pinkMuted, fontWeight: 700 }}>フ</span> フリー</span>
         </div>
+        </>}
       </div>
 
       {/* 当日詳細オーバーレイ */}
@@ -1265,7 +1296,7 @@ export default function CalendarPage() {
       {selectedCustomerId && (
         <>
           <div
-            onClick={() => setSelectedCustomerId(null)}
+            onClick={closeCustomerDetail}
             style={{
               position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
               background: 'rgba(0,0,0,0.45)', zIndex: 100,
@@ -1286,7 +1317,7 @@ export default function CalendarPage() {
               padding: '10px 16px',
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             }}>
-              <button onClick={() => setSelectedCustomerId(null)} style={{
+              <button onClick={closeCustomerDetail} style={{
                 background: 'transparent', border: 'none', color: C.pink,
                 fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', padding: 0,
                 display: 'flex', alignItems: 'center', gap: 6,

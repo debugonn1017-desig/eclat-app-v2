@@ -1,11 +1,13 @@
 // 来店予定 CRUD
 //   GET  /api/planned-visits?customer_id=X  -> list planned visits for a customer
 //   GET  /api/planned-visits?cast_id=X&month=YYYY-MM  -> list by cast & month
+//   GET  /api/planned-visits?calendar=1&month=YYYY-MM  -> staff calendar
 //   POST /api/planned-visits  -> create a new planned visit
 import { NextRequest, NextResponse } from 'next/server'
 import { requireUser, checkPermission } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { GOAL_UUID, goalMonthBounds, validGoalMonth } from '@/lib/starCustomerGoals'
+import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 
 /** 営業日の翌朝04:00（日本時間）を境に、前日分を過去扱いにする。 */
 function planExpirationDateJST() {
@@ -38,6 +40,39 @@ export async function GET(request: NextRequest) {
     const customerId = searchParams.get('customer_id')
     const castId = searchParams.get('cast_id')
     const month = searchParams.get('month')
+
+    if (searchParams.get('calendar') === '1') {
+      if (profile.role !== 'admin') {
+        return NextResponse.json({ error: '来店予定カレンダーはスタッフ専用です' }, { status: 403 })
+      }
+      if (searchParams.has('customer_id') || searchParams.has('cast_id') || !validGoalMonth(month)) {
+        return NextResponse.json({ error: '対象月を正しく指定してください' }, { status: 400 })
+      }
+
+      const { start, end } = goalMonthBounds(month)
+      const cutoff = planExpirationDateJST()
+      const from = start < cutoff ? cutoff : start
+      const plans: PlannedVisitCalendarItem[] = []
+      let afterId = 0
+      for (;;) {
+        const { data, error } = await supabase.from('planned_visits')
+          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,memo,customers!inner(customer_name,cast_name)')
+          .eq('status', '予定').gte('planned_date', from).lt('planned_date', end)
+          .gt('id', afterId).order('id').limit(200)
+        if (error) return NextResponse.json({ error: '来店予定を取得できませんでした' }, { status: 500 })
+        if (!data.length) break
+        for (const { customers, customer_id, ...plan } of data) {
+          const customer = Array.isArray(customers) ? customers[0] : customers
+          plans.push({
+            ...plan, customer_id: String(customer_id),
+            customer_name: customer?.customer_name ?? '',
+            cast_name: customer?.cast_name ?? '',
+          })
+        }
+        afterId = data[data.length - 1].id
+      }
+      return NextResponse.json(plans, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } })
+    }
 
     if (searchParams.get('read_only') === '1') {
       if (customerId || !castId || !GOAL_UUID.test(castId) || !validGoalMonth(month)) {
