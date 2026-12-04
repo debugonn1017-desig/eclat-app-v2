@@ -96,6 +96,14 @@ test('authorized staff creates one atomic group across casts and returns only th
   } }])
 })
 
+test('VIP is passed to the group save independently of douhan', async () => {
+  const f = fixture()
+  const response = await f.post(group({ has_vip_room: true }))
+  assert.equal(response.status, 201)
+  assert.equal(f.calls[0].args.p_has_douhan, true)
+  assert.equal(f.calls[0].args.p_has_vip_room, true)
+})
+
 test('requires staff permission even when cast owns a member, or has only one permission', async () => {
   for (const [options, status] of [
     [{ profile: null }, 401], [{ profile: { role: 'cast', is_owner: true } }, 403],
@@ -144,7 +152,8 @@ test('rejects invalid selections, dates, duplicate rows and injected fields befo
   const bodies = [
     null, [], group({ anchor_id: 73 }), group({ expected_updated_at: version }), group({ anchor_id: -1 }),
     group({ planned_date: '2026-12-02' }), group({ planned_date: '2026-11-31' }), group({ planned_time: '24:00' }),
-    group({ party_size: 0 }), group({ has_douhan: null }), group({ memo: 'a'.repeat(2001) }), group({ members: [first] }),
+    group({ party_size: 0 }), group({ has_douhan: null }), group({ has_vip_room: 'false' }),
+    group({ memo: 'a'.repeat(2001) }), group({ members: [first] }),
     group({ members: [first, first] }), group({ members: [{ ...first, cast_id: 'bad' }, second] }),
     group({ members: [{ ...first, visit_id: 5 }, second] }), group({ members: [{ ...first, expected_updated_at: version }, second] }),
     group({ members: [{ ...first, existing_plan_id: 42, expected_updated_at: 'yesterday' }, second] }),

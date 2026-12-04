@@ -36,6 +36,9 @@ const colors = {
   '--calendar-surface': C.white,
   '--calendar-wash': C.bgPale,
   '--calendar-error': C.dangerDeep,
+  '--calendar-vip-ink': C.vipRoomInk,
+  '--calendar-vip-badge': C.vipRoomBg,
+  '--calendar-vip-wash': C.vipRoomWash,
 } as CSSProperties
 
 function clockTime(value: string | null): string | null {
@@ -47,6 +50,14 @@ function clockTime(value: string | null): string | null {
 
 function isDouhan(plan: PlannedVisitCalendarItem) {
   return plan.group?.members.some(member => member.has_douhan) ?? Boolean(plan.has_douhan)
+}
+
+function isVipRoom(plan: PlannedVisitCalendarItem) {
+  return plan.group?.members.some(member => member.has_vip_room) ?? Boolean(plan.has_vip_room)
+}
+
+function priority(plan: PlannedVisitCalendarItem) {
+  return Number(isDouhan(plan)) + Number(isVipRoom(plan))
 }
 
 export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter, onOpenCustomer, onAddPlan, onEditPlan, focusDate, revision }: Props) {
@@ -134,7 +145,7 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
     }
     for (const day of byDate.values()) {
       day.sort((left, right) =>
-        Number(isDouhan(right)) - Number(isDouhan(left))
+        priority(right) - priority(left)
         || (clockTime(left.planned_time) ?? '99:99').localeCompare(clockTime(right.planned_time) ?? '99:99')
         || left.cast_name.localeCompare(right.cast_name, 'ja')
         || left.id - right.id)
@@ -197,13 +208,15 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
           const customerName = plan.customer_name || '名前未登録'
           const group = plan.group
           const douhan = isDouhan(plan)
+          const vipRoom = isVipRoom(plan)
           return (
-            <li key={group?.id ?? plan.id} className={styles.plan} data-planned-visit-id={plan.id} data-planned-visit-group={group?.id} data-douhan={douhan}>
+            <li key={group?.id ?? plan.id} className={styles.plan} data-planned-visit-id={plan.id} data-planned-visit-group={group?.id} data-douhan={douhan} data-vip-room={vipRoom}>
               <div className={styles.planLabels}>
                 {time
                   ? <time className={styles.time} dateTime={`${date}T${time}`}>{time}</time>
                   : <span className={styles.unknownTime}>時刻未定</span>}
                 {douhan && <span className={styles.douhan}>同伴</span>}
+                {vipRoom && <span className={styles.vipRoom}>VIPルーム</span>}
               </div>
               <div className={styles.planDetails}>
                 {group ? <>
@@ -217,6 +230,7 @@ export default function PlannedVisitsCalendar({ month, onChangeMonth, castFilter
                         <button type="button" className={styles.customer} onClick={() => onOpenCustomer(member.customer_id)}>
                           {member.customer_name || '名前未登録'}
                         </button>
+                        {member.has_vip_room && <span className={styles.vipRoom}>VIPルーム</span>}
                         <div className={styles.meta}>{member.cast_name || '担当未設定'}</div>
                         {member.memo?.trim() && <p className={styles.memo}>{member.memo}</p>}
                       </li>

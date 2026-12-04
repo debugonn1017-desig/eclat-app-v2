@@ -79,6 +79,7 @@ export default function ShiftCalendarPage() {
     planned_time: string | null
     party_size: number | null
     has_douhan: boolean | null
+    has_vip_room: boolean
     memo: string | null
     status: string
   }
@@ -353,10 +354,11 @@ export default function ShiftCalendarPage() {
       const endDate = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
       const { data } = await supabase
         .from('planned_visits')
-        .select('id, customer_id, cast_id, planned_date, planned_time, party_size, has_douhan, memo, status, customers!inner(customer_name)')
+        .select('id, customer_id, cast_id, planned_date, planned_time, party_size, has_douhan, has_vip_room, memo, status, customers!inner(customer_name)')
         .gte('planned_date', startDate)
         .lte('planned_date', endDate)
         .neq('status', 'キャンセル')
+        .order('has_vip_room', { ascending: false })
         .order('planned_time', { ascending: true })
 
       if (cancelled) return
@@ -373,6 +375,7 @@ export default function ShiftCalendarPage() {
           planned_time: r.planned_time ?? null,
           party_size: r.party_size ?? null,
           has_douhan: r.has_douhan ?? null,
+          has_vip_room: r.has_vip_room ?? false,
           memo: r.memo ?? null,
           status: r.status,
         }
@@ -835,7 +838,7 @@ export default function ShiftCalendarPage() {
                             const isWish = status === '希望出勤' || status === '希望休み'
                             const planned = plannedVisits.get(key) ?? []
                             const plannedTitle = planned.length > 0
-                              ? planned.map(p => `${p.planned_time ?? '時刻未'} ${p.customer_name}様${p.has_douhan ? '（同伴）' : ''}`).join('\n')
+                              ? planned.map(p => `${p.planned_time ?? '時刻未'} ${p.customer_name}様${p.has_douhan ? '（同伴）' : ''}${p.has_vip_room ? '（VIPルーム）' : ''}`).join('\n')
                               : undefined
 
                             return (
@@ -980,14 +983,14 @@ export default function ShiftCalendarPage() {
                         onClick={() => router.push(`/customer/${p.customer_id}`)}
                         style={{
                           padding: '10px 12px', borderRadius: 8,
-                          background: C.miniBg, border: `1px solid ${C.border}`,
+                          background: p.has_vip_room ? C.vipRoomWash : C.miniBg, border: `1px solid ${C.border}`,
                           cursor: 'pointer',
                           transition: 'border-color 0.15s',
                         }}
                         onMouseEnter={e => (e.currentTarget.style.borderColor = C.pinkHover)}
                         onMouseLeave={e => (e.currentTarget.style.borderColor = C.border)}
                       >
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
                           <span style={{ fontSize: 14, fontWeight: 600, color: C.pink, minWidth: 50 }}>
                             {p.planned_time ?? '時刻未'}
                           </span>
@@ -999,6 +1002,12 @@ export default function ShiftCalendarPage() {
                               fontSize: 9, padding: '1px 6px', borderRadius: 6,
                               background: C.tagBg2, color: '#72243E', fontWeight: 500,
                             }}>同伴</span>
+                          )}
+                          {p.has_vip_room && (
+                            <span style={{
+                              fontSize: 10, padding: '1px 6px', borderRadius: 6,
+                              background: C.vipRoomBg, color: C.vipRoomInk, fontWeight: 700,
+                            }}>VIPルーム</span>
                           )}
                         </div>
                         <div style={{ fontSize: 10, color: C.pinkMuted, display: 'flex', gap: 10 }}>

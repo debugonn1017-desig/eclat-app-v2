@@ -24,6 +24,7 @@ type GroupArguments = {
   p_planned_time: string | null
   p_party_size: number | null
   p_has_douhan: boolean | null
+  p_has_vip_room?: boolean
   p_memo: string | null
   p_members: GroupMember[]
   p_cancel: boolean
@@ -112,6 +113,7 @@ function parseGroupArguments(value: unknown): GroupArguments | string {
   args.p_planned_time = changes.planned_time ?? null
   args.p_party_size = changes.party_size ?? null
   args.p_has_douhan = changes.has_douhan ?? null
+  if (changes.has_vip_room !== undefined) args.p_has_vip_room = changes.has_vip_room
   args.p_memo = changes.memo ?? null
   return args
 }

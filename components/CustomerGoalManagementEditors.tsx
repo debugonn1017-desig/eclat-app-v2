@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { C } from '@/lib/colors'
 import type { PlannedVisit } from '@/types'
 import { customerGoalManagementTargets, type CustomerGoalManagementRow, type GoalManagementVisit } from '@/lib/customerGoalManagement'
 import { validateCustomerGoal, type CustomerGoalInput } from '@/lib/starCustomerGoals'
@@ -31,11 +32,13 @@ export function PlanEditor({ row, plan, start, end, mayEditPlans, saving, setSav
   const [time, setTime] = useState(timeLabel(plan?.planned_time))
   const [partySize, setPartySize] = useState(plan?.party_size?.toString() || '')
   const [douhan, setDouhan] = useState(plan?.has_douhan ?? false)
+  const [vipRoom, setVipRoom] = useState(plan?.has_vip_room ?? false)
   const [memo, setMemo] = useState(plan?.memo || '')
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState<'discard' | 'cancel' | null>(null)
   const dirty = date !== (plan?.planned_date || (start <= end ? start : '')) || time !== timeLabel(plan?.planned_time)
     || partySize !== (plan?.party_size?.toString() || '') || douhan !== (plan?.has_douhan ?? false) || memo !== (plan?.memo || '')
+    || vipRoom !== (plan?.has_vip_room ?? false)
   const canSave = mayEditPlans && start <= end
   const close = () => { if (!saving) { if (dirty) setConfirm('discard'); else onClose() } }
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -48,7 +51,7 @@ export function PlanEditor({ row, plan, start, end, mayEditPlans, saving, setSav
     }
     setError(''); setSaving(true)
     try {
-      await onSavePlan(String(row.customer.id), {planned_date:date, planned_time:time || null, party_size:count, has_douhan:douhan, memo:memo.trim() || null}, plan)
+      await onSavePlan(String(row.customer.id), {planned_date:date, planned_time:time || null, party_size:count, has_douhan:douhan, has_vip_room:vipRoom, memo:memo.trim() || null}, plan)
       onClose()
     } catch (e) { setError(readable(e, '来店予定を保存できませんでした。')) }
     finally { setSaving(false) }
@@ -69,6 +72,7 @@ export function PlanEditor({ row, plan, start, end, mayEditPlans, saving, setSav
         <label>時刻<input type="time" value={time} disabled={saving || !canSave} onChange={e=>setTime(e.target.value)}/></label>
         <label>人数<input type="number" inputMode="numeric" min={1} max={999} step={1} value={partySize} disabled={saving || !canSave} onChange={e=>setPartySize(e.target.value)}/></label>
         <label className={styles.formCheck}><input type="checkbox" checked={douhan} disabled={saving || !canSave} onChange={e=>setDouhan(e.target.checked)}/>同伴予定</label>
+        <label className={styles.formCheck} style={{color:C.vipRoomInk}}><input type="checkbox" checked={vipRoom} disabled={saving || !canSave} style={{accentColor:C.vipRoomInk}} onChange={e=>setVipRoom(e.target.checked)}/>VIPルーム</label>
       </div>
       <label>予定メモ<textarea value={memo} rows={3} maxLength={2000} disabled={saving || !canSave} onChange={e=>setMemo(e.target.value)}/></label>
       {error && <p className={styles.error} role="alert">{error}</p>}
@@ -187,7 +191,8 @@ export function GoalAndPlansEditor({ row, plans, month, castId, canEdit, default
           <button type="button" disabled={saving} onClick={()=>setSelectedVisit(visit)}>実績を見る</button>
         </div>)}
         {plans.map((plan,index)=><div key={plan.id} className={`${styles.record} ${styles.planStatus}`}>
-          <div><strong>{row.visits.length + index + 1}回目　{shortDate(plan.planned_date)} {timeLabel(plan.planned_time)} <small>予定あり</small></strong>
+          <div><strong>{row.visits.length + index + 1}回目　{shortDate(plan.planned_date)} {timeLabel(plan.planned_time)} <small>予定あり</small>
+            {plan.has_vip_room && <small style={{background:C.vipRoomBg,color:C.vipRoomInk}}>VIPルーム</small>}</strong>
             {plan.memo && <span>{plan.memo}</span>}</div>
           {mayEditPlans && <button type="button" disabled={saving} onClick={()=>setSelectedPlan({existing:plan})}>編集・取り消し</button>}
         </div>)}

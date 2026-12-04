@@ -12,12 +12,13 @@ export type PlannedVisitCalendarGroup = {
     customer_name: string
     cast_name: string
     has_douhan: boolean | null
+    has_vip_room: boolean
     memo?: string | null
   }[]
 }
 
 export type PlannedVisitCalendarItem = Pick<PlannedVisit,
-  'id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'memo' | 'updated_at'
+  'id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'has_vip_room' | 'memo' | 'updated_at'
 > & {
   customer_id: string
   customer_name: string
@@ -25,7 +26,7 @@ export type PlannedVisitCalendarItem = Pick<PlannedVisit,
   group?: PlannedVisitCalendarGroup | null
 }
 
-export const calendarPlanFields = ['planned_date', 'planned_time', 'party_size', 'has_douhan', 'memo'] as const
+export const calendarPlanFields = ['planned_date', 'planned_time', 'party_size', 'has_douhan', 'has_vip_room', 'memo'] as const
 
 type CalendarPlanChanges = Partial<Pick<PlannedVisit, typeof calendarPlanFields[number]>>
 
@@ -61,6 +62,11 @@ export function parseCalendarPlanChanges(body: Record<string, unknown>, business
   if (body.has_douhan !== undefined) {
     if (typeof body.has_douhan !== 'boolean') return '同伴の有無を選んでください'
     changes.has_douhan = body.has_douhan
+  }
+
+  if (body.has_vip_room !== undefined) {
+    if (typeof body.has_vip_room !== 'boolean') return 'VIPルームの有無を選んでください'
+    changes.has_vip_room = body.has_vip_room
   }
 
   const rawMemo = body.memo

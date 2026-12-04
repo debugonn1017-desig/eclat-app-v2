@@ -34,6 +34,7 @@ type PlannedVisit = {
   planned_time: string | null
   party_size: number | null
   has_douhan: boolean | null
+  has_vip_room: boolean
   memo: string | null
   status: string
 }
@@ -51,6 +52,7 @@ type PlannedVisitRow = {
   planned_time: string | null
   party_size: number | null
   has_douhan: boolean | null
+  has_vip_room: boolean
   memo: string | null
   status: string
   customers: PlannedVisitRelCustomer | PlannedVisitRelCustomer[] | null
@@ -117,11 +119,12 @@ export default function PlannedVisitsPage() {
       let q = supabase
         .from('planned_visits')
         .select(
-          'id, customer_id, cast_id, planned_date, planned_time, party_size, has_douhan, memo, status, customers!inner(customer_name)'
+          'id, customer_id, cast_id, planned_date, planned_time, party_size, has_douhan, has_vip_room, memo, status, customers!inner(customer_name)'
         )
         .gte('planned_date', fromDate)
         .lte('planned_date', toDate)
         .order('planned_date', { ascending: true })
+        .order('has_vip_room', { ascending: false })
         .order('planned_time', { ascending: true })
 
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
@@ -143,6 +146,7 @@ export default function PlannedVisitsPage() {
           planned_time: r.planned_time,
           party_size: r.party_size,
           has_douhan: r.has_douhan,
+          has_vip_room: r.has_vip_room,
           memo: r.memo,
           status: r.status,
         }
@@ -330,7 +334,7 @@ export default function PlannedVisitsPage() {
                       key={r.id}
                       onClick={() => router.push(`/customer/${r.customer_id}`)}
                       style={{
-                        background: '#FFF',
+                        background: r.has_vip_room ? C.vipRoomWash : '#FFF',
                         border: `1px solid ${C.border}`,
                         borderRadius: 8,
                         padding: '10px 12px',
@@ -359,6 +363,12 @@ export default function PlannedVisitsPage() {
                           fontSize: 9, padding: '2px 6px', borderRadius: 6,
                           background: C.tagBg2, color: '#72243E', fontWeight: 500,
                         }}>同伴</span>
+                      )}
+                      {r.has_vip_room && (
+                        <span style={{
+                          fontSize: 10, padding: '2px 6px', borderRadius: 6,
+                          background: C.vipRoomBg, color: C.vipRoomInk, fontWeight: 700,
+                        }}>VIPルーム</span>
                       )}
                       {r.party_size != null && (
                         <span style={{ fontSize: 10, color: C.pinkMuted }}>{r.party_size}名</span>

@@ -16,6 +16,7 @@ export type ManagementPlanInput = {
   planned_time: string | null
   party_size: number | null
   has_douhan: boolean
+  has_vip_room: boolean
   memo: string | null
 }
 

@@ -50,6 +50,7 @@ before(async () => {
   await db.exec('grant select, insert, update, delete on planned_visits to authenticated')
   await db.exec(migration('20261203121600_planned_visit_groups.sql'))
   await db.exec(migration('20261203122835_planned_visit_group_member_move.sql'))
+  await db.exec(migration('20261203192646_planned_visit_vip_room.sql'))
   dates.push(...(await db.query(`select ((timezone('Asia/Tokyo', now()) - interval '4 hours')::date + offset_day)::text as date
     from generate_series(-1, 19) offset_day order by offset_day`)).rows.map(row => row.date))
 })
@@ -105,6 +106,7 @@ const errorIs = (code, detail) => error => error.code === code && (!detail || er
 test('moves an existing plan between dates, updates both totals, invalidates old editors and preserves cast scoping', async () => {
   const source = await group(dates[2], '20:30', [1, 2], 5)
   const destination = await group(dates[3], '21:15', [3, 4], 6)
+  await db.query('update planned_visits set has_vip_room=true where id=$1', [source.id])
   const sourceBefore = await groupPlans(source.group_id)
   const destinationBefore = await groupPlans(destination.group_id)
   const payload = await moveArgs(source, destination, 3, 8)
@@ -112,6 +114,7 @@ test('moves an existing plan between dates, updates both totals, invalidates old
   assert.deepEqual(result, { id: source.id, planned_date: dates[3], source_group_id: source.group_id, group_id: destination.group_id })
   assert.deepEqual([await groupInfo(source.group_id), await groupInfo(destination.group_id)].map(row => row.party_size), [3, 8])
   const moved = await planInfo(source.id)
+  assert.equal(moved.has_vip_room, true)
   const { group_id: oldGroup, planned_date: oldDate, planned_time: oldTime, updated_at: oldVersion, ...oldPlan } = sourceBefore[0]
   assert.deepEqual(moved, { ...oldPlan, group_id: destination.group_id, planned_date: dates[3], planned_time: '21:15', updated_at: moved.updated_at })
   assert.equal(oldGroup, source.group_id)

@@ -32,7 +32,7 @@ const initialVersion = '2026-12-02T12:00:00.000001+00:00'
 function plan(id, overrides = {}) {
   return {
     id, customer_id: 500, cast_id: cast.id, planned_date: '2026-12-03',
-    planned_time: '21:30', party_size: 2, has_douhan: true, memo: '予定のメモ', status: '予定',
+    planned_time: '21:30', party_size: 2, has_douhan: true, has_vip_room: false, memo: '予定のメモ', status: '予定',
     visit_id: null, group_id: null, updated_at: initialVersion,
     customers: { customer_name: 'テスト顧客', cast_name: '担当A' },
     ...overrides,
@@ -187,7 +187,7 @@ test('staff sees all pending plans for the month, with the current customer assi
   assert.ok(first && second)
   assert.deepEqual(first, {
     id: first.id, customer_id: '500', ...current, planned_date: '2026-12-03',
-    planned_time: '21:30', party_size: 2, has_douhan: true, memo: '予定のメモ', updated_at: initialVersion,
+    planned_time: '21:30', party_size: 2, has_douhan: true, has_vip_room: false, memo: '予定のメモ', updated_at: initialVersion,
   })
   assert.equal(second.cast_name, current.cast_name)
   assert.equal(second.planned_time, null)
@@ -219,7 +219,8 @@ test('calendar group includes active members across pages and preserves each cas
   const rows = Array.from({ length: 202 }, (_, index) => plan(index + 1))
   Object.assign(rows[0], { group_id: group.id, group })
   Object.assign(rows[200], {
-    group_id: group.id, group: [group], customer_id: 501, customers: { customer_name: '別のお客様', cast_name: '担当B' },
+    group_id: group.id, group: [group], customer_id: 501, has_vip_room: true,
+    customers: { customer_name: '別のお客様', cast_name: '担当B' },
   })
   Object.assign(rows[201], { group_id: group.id, group, status: 'キャンセル' })
   const response = await fixture({ rows }).read()
@@ -229,7 +230,8 @@ test('calendar group includes active members across pages and preserves each cas
   assert.deepEqual(data[200].group, data[0].group)
   assert.equal(data[0].group.party_size, 4)
   assert.equal(data[0].group.updated_at, initialVersion)
-  assert.deepEqual(data[0].group.members.map(({ id, cast_name }) => [id, cast_name]), [[1, '担当A'], [201, '担当B']])
+  assert.deepEqual(data[0].group.members.map(({ id, cast_name, has_vip_room }) => [id, cast_name, has_vip_room]),
+    [[1, '担当A', false], [201, '担当B', true]])
   assert.equal(data[1].group, undefined)
 })
 
@@ -268,7 +270,7 @@ test('calendar registration saves only an ordinary pending plan for the current 
   const env = fixture()
   const result = await env.post({ ...planInput, status: '来店済み', visit_id: 3 })
   assert.equal(result.status, 201)
-  const expected = { ...planInput, customer_id: 500, memo: '予定のメモ\n連絡済み', status: '予定' }
+  const expected = { ...planInput, customer_id: 500, has_vip_room: false, memo: '予定のメモ\n連絡済み', status: '予定' }
   assert.deepEqual(await result.json(), { id: 880, ...expected })
   assert.deepEqual(env.inserts, [expected])
   assert.deepEqual(env.permissions, ['顧客.閲覧', '顧客.編集'])
@@ -303,7 +305,7 @@ test('calendar registration validates input before database work and follows the
     { customer_id: '5e2' }, { customer_id: Number.MAX_SAFE_INTEGER + 1 }, { cast_id: 'bad-id' },
     { planned_date: '2026-12-01' }, { planned_date: '2027-02-29' }, { planned_time: '24:00' },
     { party_size: 0 }, { party_size: 1000 }, { party_size: 1.5 }, { party_size: '2' },
-    { has_douhan: 'true' }, { memo: '字'.repeat(2001) },
+    { has_douhan: 'true' }, { has_vip_room: 'true' }, { memo: '字'.repeat(2001) },
   ]) {
     assert.equal((await env.post({ ...planInput, ...invalid })).status, 400, JSON.stringify(Object.keys(invalid)))
   }
@@ -320,7 +322,7 @@ test('the existing registration path still works for a cast customer', async () 
   const response = await env.post({ ...planInput, planned_date: '2026-12-01', party_size: '2' }, '')
   assert.equal(response.status, 201)
   assert.deepEqual(env.inserts, [{
-    ...planInput, customer_id: 500, planned_date: '2026-12-01', party_size: 2, status: '予定',
+    ...planInput, customer_id: 500, planned_date: '2026-12-01', party_size: 2, has_vip_room: false, status: '予定',
   }])
   assert.deepEqual(env.permissions, [])
 })
@@ -360,6 +362,19 @@ test('an imported planned visit can be edited and then cancelled in place', asyn
   assert.deepEqual(env.inserts, [])
 })
 
+test('both flags can be saved together and VIP can be cleared without clearing douhan', async () => {
+  for (const path of ['', '?calendar=1']) {
+    const env = fixture({ rows: [plan(1, { has_vip_room: true })] })
+    const created = await env.post({ ...planInput, has_vip_room: true }, path)
+    assert.equal(created.status, 201)
+    assert.deepEqual(env.inserts.map(({ has_douhan, has_vip_room }) => [has_douhan, has_vip_room]), [[true, true]])
+    const edited = await env.patch({ expected_updated_at: initialVersion, has_vip_room: false }, '1', path)
+    assert.equal(edited.status, 200)
+    const { has_douhan, has_vip_room } = await edited.json()
+    assert.deepEqual([has_douhan, has_vip_room], [true, false])
+  }
+})
+
 test('calendar mutations require an authorized staff session before accessing planned visits', async () => {
   const body = { expected_updated_at: initialVersion, memo: '変更済み' }
   for (const [options, code] of [
@@ -386,7 +401,7 @@ test('calendar mutations reject invalid fields, versions, identity, and actual v
     { ...version, status: 'キャンセル', memo: '変更済み' },
     { ...version, planned_date: '2026-12-01' }, { ...version, planned_date: '2027-02-29' },
     { ...version, planned_time: '24:00' }, { ...version, party_size: 1000 },
-    { ...version, has_douhan: 'yes' }, { ...version, memo: '字'.repeat(2001) },
+    { ...version, has_douhan: 'yes' }, { ...version, has_vip_room: null }, { ...version, memo: '字'.repeat(2001) },
   ]) {
     assert.equal((await env.patch(body)).status, 400, JSON.stringify(Object.keys(body)))
   }

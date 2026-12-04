@@ -224,6 +224,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
     planned_time: string | null
     party_size: number | null
     has_douhan: boolean | null
+    has_vip_room: boolean
     memo: string | null
     status: string
   }>>>(new Map())
@@ -535,11 +536,12 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
           .order('id', { ascending: true }),
         supabase
           .from('planned_visits')
-          .select('id, customer_id, planned_date, planned_time, party_size, has_douhan, memo, status, customers!inner(customer_name)')
+          .select('id, customer_id, planned_date, planned_time, party_size, has_douhan, has_vip_room, memo, status, customers!inner(customer_name)')
           .eq('cast_id', castId)
           .gte('planned_date', monStart)
           .lte('planned_date', monEnd)
           .neq('status', 'キャンセル')
+          .order('has_vip_room', { ascending: false })
           .order('planned_time', { ascending: true }),
         supabase
           .from('nomination_history')
@@ -697,6 +699,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
         planned_time: string | null
         party_size: number | null
         has_douhan: boolean | null
+        has_vip_room: boolean
         memo: string | null
         status: string
       }>>()
@@ -707,6 +710,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
         planned_time: string | null
         party_size: number | null
         has_douhan: boolean | null
+        has_vip_room: boolean
         memo: string | null
         status: string
         customers: { customer_name: string | null } | Array<{ customer_name: string | null }> | null
@@ -724,6 +728,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
           planned_time: plan.planned_time ?? null,
           party_size: plan.party_size ?? null,
           has_douhan: plan.has_douhan ?? null,
+          has_vip_room: plan.has_vip_room ?? false,
           memo: plan.memo ?? null,
           status: plan.status,
         })
@@ -925,6 +930,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
     planned_time: string | null
     party_size: number | null
     has_douhan: boolean | null
+    has_vip_room: boolean
     memo: string | null
     status: string
   }
@@ -2628,7 +2634,7 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
                           style={{
                             display: 'flex', alignItems: 'center', gap: 8,
                             padding: '8px 10px', textAlign: 'left',
-                            background: '#EFF7FC', border: `1px solid ${C.border}`, borderRadius: '6px',
+                            background: p.has_vip_room ? C.vipRoomWash : '#EFF7FC', border: `1px solid ${C.border}`, borderRadius: '6px',
                             cursor: 'pointer', fontFamily: 'inherit', width: '100%',
                           }}
                         >
@@ -2644,6 +2650,9 @@ export default function CastWorkspace({ castIdOverride, starsOnly = false, stars
                             <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '11px', color: C.pinkMuted }}>
                               {p.has_douhan && (
                                 <span style={{ fontSize: '11px', color: '#FFF', background: C.pink, padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>同</span>
+                              )}
+                              {p.has_vip_room && (
+                                <span style={{ color: C.vipRoomInk, background: C.vipRoomBg, padding: '1px 5px', borderRadius: '3px', fontWeight: 700, whiteSpace: 'nowrap' }}>VIPルーム</span>
                               )}
                               {p.party_size != null && <span>{p.party_size}名</span>}
                               {p.status !== '予定' && <span>{p.status}</span>}
@@ -2837,7 +2846,7 @@ function SalesTab({ castName, castId, month, supabase, onCustomerClick, isAdmin,
   const [viewMode, setViewMode] = useState<'customer-detail' | 'daily-summary'>('customer-detail')
 
   // 来店予定
-  type PV = Pick<PlannedVisit, 'id' | 'customer_id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'memo' | 'status'> & { customer_name: string; cast_name: string }
+  type PV = Pick<PlannedVisit, 'id' | 'customer_id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'has_vip_room' | 'memo' | 'status'> & { customer_name: string; cast_name: string }
   const [plannedVisits, setPlannedVisits] = useState<PV[]>([])
 
   const loadPlannedVisits = useCallback(async (signal?: AbortSignal): Promise<PV[] | null> => {
@@ -3563,10 +3572,11 @@ function SalesTab({ castName, castId, month, supabase, onCustomerClick, isAdmin,
             来店予定（{plannedVisits.filter(pv => pv.status === '予定').length}件）
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {plannedVisits.filter(pv => pv.status === '予定').map(pv => (
+            {plannedVisits.filter(pv => pv.status === '予定')
+              .sort((a, b) => Number(Boolean(b.has_vip_room)) - Number(Boolean(a.has_vip_room))).map(pv => (
               <div key={pv.id} style={{
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '8px 10px', background: C.bgPale,
+                padding: '8px 10px', background: pv.has_vip_room ? C.vipRoomWash : C.bgPale,
                 border: `1px solid #F4B0BF`,
               }}>
                 <div>
@@ -3578,6 +3588,7 @@ function SalesTab({ castName, castId, month, supabase, onCustomerClick, isAdmin,
                     {pv.planned_time && ` ${pv.planned_time}`}
                     {pv.party_size && ` · ${pv.party_size}名`}
                     {pv.has_douhan && ' · 同伴'}
+                    {pv.has_vip_room && <span style={{ marginInlineStart: 6, color: C.vipRoomInk, background: C.vipRoomBg, padding: '1px 5px', borderRadius: 3, fontWeight: 700, whiteSpace: 'nowrap' }}>VIPルーム</span>}
                     {pv.memo && ` · ${pv.memo}`}
                   </div>
                 </div>
@@ -4079,8 +4090,8 @@ function SalesTab({ castName, castId, month, supabase, onCustomerClick, isAdmin,
                   } else if (planned) {
                     // 来店予定: 緑=予定, グレー=キャンセル
                     if (planned.status === '予定') {
-                      cellBg = C.pinkBg
-                      textColor = '#8E4A5C'
+                      cellBg = planned.has_vip_room ? C.vipRoomBg : C.pinkBg
+                      textColor = planned.has_vip_room ? C.vipRoomInk : '#8E4A5C'
                     } else if (planned.status === 'キャンセル') {
                       cellBg = '#F0F0F0'
                       textColor = '#999'
@@ -4151,6 +4162,7 @@ function SalesTab({ castName, castId, month, supabase, onCustomerClick, isAdmin,
                               color: '#FFF', padding: '1px 3px', borderRadius: '2px', fontWeight: 700,
                             }}>同</span>
                           )}
+                          {planned.has_vip_room && <span title="VIPルーム" style={{ fontSize: '8px', marginInlineStart: 2, color: C.vipRoomInk, fontWeight: 700 }}>VIP</span>}
                         </div>
                       ) : null}
                     </td>

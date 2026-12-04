@@ -202,6 +202,12 @@
   color: var(--text-muted, #6d5b66);
 }
 
+.checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
 .checkbox {
   display: flex;
   align-items: center;

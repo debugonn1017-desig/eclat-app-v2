@@ -244,6 +244,11 @@
   box-shadow: inset 2px 0 var(--calendar-accent);
 }
 
+.plan[data-vip-room="true"] {
+  background: var(--calendar-vip-wash);
+  box-shadow: inset 2px 0 var(--calendar-vip-ink);
+}
+
 .planLabels {
   display: flex;
   flex-wrap: wrap;
@@ -338,14 +343,27 @@
   padding-block-start: 3px;
 }
 
-.douhan {
+.douhan,
+.vipRoom {
   padding: 0 4px;
   border-radius: 4px;
-  background: var(--calendar-accent-light);
-  color: var(--calendar-accent);
   font-size: var(--text-caption);
   font-weight: 700;
   white-space: nowrap;
+}
+
+.douhan {
+  background: var(--calendar-accent-light);
+  color: var(--calendar-accent);
+}
+
+.vipRoom {
+  background: var(--calendar-vip-badge);
+  color: var(--calendar-vip-ink);
+}
+
+.groupMembers .vipRoom {
+  margin-inline-start: 6px;
 }
 
 .memo {

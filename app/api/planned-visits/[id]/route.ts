@@ -130,6 +130,12 @@ export async function PATCH(
     if (body.planned_time !== undefined) payload.planned_time = body.planned_time || null
     if (body.party_size !== undefined) payload.party_size = body.party_size ? Number(body.party_size) : null
     if (body.has_douhan !== undefined) payload.has_douhan = typeof body.has_douhan === 'boolean' ? body.has_douhan : null
+    if (body.has_vip_room !== undefined) {
+      if (typeof body.has_vip_room !== 'boolean') {
+        return NextResponse.json({ error: 'VIPルームの有無を選んでください' }, { status: 400 })
+      }
+      payload.has_vip_room = body.has_vip_room
+    }
     if (body.memo !== undefined) payload.memo = body.memo || null
 
     // ステータス変更

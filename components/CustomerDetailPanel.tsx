@@ -410,12 +410,12 @@ export default function CustomerDetailPanel({
   const [plannedVisits, setPlannedVisits] = useState<PlannedVisit[]>([])
   const [showPlanForm, setShowPlanForm] = useState(false)
   const [newPlan, setNewPlan] = useState({
-    planned_date: '', planned_time: '', party_size: '', has_douhan: false, memo: '',
+    planned_date: '', planned_time: '', party_size: '', has_douhan: false, has_vip_room: false, memo: '',
   })
   const [addingPlan, setAddingPlan] = useState(false)
   const [editingPlanId, setEditingPlanId] = useState<number | null>(null)
   const [editPlan, setEditPlan] = useState({
-    planned_date: '', planned_time: '', party_size: '', has_douhan: false, memo: '',
+    planned_date: '', planned_time: '', party_size: '', has_douhan: false, has_vip_room: false, memo: '',
   })
   const [savingPlan, setSavingPlan] = useState(false)
 
@@ -2300,7 +2300,7 @@ export default function CustomerDetailPanel({
                 type="button"
                 onClick={() => {
                   setShowPlanForm(v => !v)
-                  setNewPlan({ planned_date: '', planned_time: '', party_size: '', has_douhan: false, memo: '' })
+                  setNewPlan({ planned_date: '', planned_time: '', party_size: '', has_douhan: false, has_vip_room: false, memo: '' })
                 }}
                 style={{
                   background: showPlanForm ? 'transparent' : `linear-gradient(135deg, ${C.pink}, ${C.pinkLight})`,
@@ -2344,11 +2344,16 @@ export default function CustomerDetailPanel({
                       style={{ width: '100%', background: C.white, border: `1px solid ${C.border}`, padding: '8px', fontSize: 16, color: C.dark, fontFamily: 'inherit', boxSizing: 'border-box' }}
                     />
                   </div>
-                  <div style={{ flex: 1, display: 'flex', alignItems: 'flex-end', paddingBottom: '2px' }}>
+                  <div style={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '4px 12px', paddingBottom: '2px' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: 'var(--text-label, 13px)', color: C.dark }}>
                       <input type="checkbox" checked={newPlan.has_douhan}
                         onChange={e => setNewPlan({ ...newPlan, has_douhan: e.target.checked })}
                       /> 同伴あり
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: 'var(--text-label, 13px)', color: C.vipRoomInk }}>
+                      <input type="checkbox" checked={newPlan.has_vip_room} style={{ accentColor: C.vipRoomInk }}
+                        onChange={e => setNewPlan({ ...newPlan, has_vip_room: e.target.checked })}
+                      /> VIPルーム
                     </label>
                   </div>
                 </div>
@@ -2375,12 +2380,13 @@ export default function CustomerDetailPanel({
                           planned_time: newPlan.planned_time || null,
                           party_size: newPlan.party_size ? Number(newPlan.party_size) : null,
                           has_douhan: newPlan.has_douhan || null,
+                          has_vip_room: newPlan.has_vip_room,
                           memo: newPlan.memo || null,
                         }),
                       })
                       if (res.ok) {
                         setShowPlanForm(false)
-                        setNewPlan({ planned_date: '', planned_time: '', party_size: '', has_douhan: false, memo: '' })
+                        setNewPlan({ planned_date: '', planned_time: '', party_size: '', has_douhan: false, has_vip_room: false, memo: '' })
                         // refetch
                         const pvRes = await fetch(`/api/planned-visits?customer_id=${customerId}`)
                         if (pvRes.ok) setPlannedVisits(await pvRes.json())
@@ -2415,9 +2421,11 @@ export default function CustomerDetailPanel({
                 来店予定はありません
               </p>
             )}
-            {plannedVisits.filter(pv => pv.status === '予定').map(pv => (
+            {plannedVisits.filter(pv => pv.status === '予定')
+              .sort((a, b) => Number(Boolean(b.has_vip_room)) - Number(Boolean(a.has_vip_room))
+                || a.planned_date.localeCompare(b.planned_date)).map(pv => (
               <div key={pv.id} style={{
-                padding: '10px', background: '#FFF8F9', border: `1px solid ${C.border}`,
+                padding: '10px', background: pv.has_vip_room ? C.vipRoomWash : '#FFF8F9', border: `1px solid ${C.border}`,
                 marginBottom: '6px',
               }}>
                 {editingPlanId === pv.id ? (
@@ -2439,7 +2447,7 @@ export default function CustomerDetailPanel({
                         />
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                       <input type="number" inputMode="numeric" value={editPlan.party_size} placeholder="人数"
                         onChange={e => setEditPlan({ ...editPlan, party_size: e.target.value })}
                         className="eclat-input"
@@ -2449,6 +2457,11 @@ export default function CustomerDetailPanel({
                         <input type="checkbox" checked={editPlan.has_douhan}
                           onChange={e => setEditPlan({ ...editPlan, has_douhan: e.target.checked })}
                         /> 同伴
+                      </label>
+                      <label style={{ fontSize: 'var(--text-label, 13px)', color: C.vipRoomInk, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <input type="checkbox" checked={editPlan.has_vip_room} style={{ accentColor: C.vipRoomInk }}
+                          onChange={e => setEditPlan({ ...editPlan, has_vip_room: e.target.checked })}
+                        /> VIPルーム
                       </label>
                     </div>
                     <input type="text" value={editPlan.memo} placeholder="メモ"
@@ -2460,21 +2473,29 @@ export default function CustomerDetailPanel({
                       <button type="button" disabled={savingPlan}
                         onClick={async () => {
                           setSavingPlan(true)
-                          await fetch(`/api/planned-visits/${pv.id}`, {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              planned_date: editPlan.planned_date,
-                              planned_time: editPlan.planned_time || null,
-                              party_size: editPlan.party_size ? Number(editPlan.party_size) : null,
-                              has_douhan: editPlan.has_douhan,
-                              memo: editPlan.memo || null,
-                            }),
-                          })
-                          setEditingPlanId(null)
-                          setSavingPlan(false)
-                          const pvRes = await fetch(`/api/planned-visits?customer_id=${customerId}`)
-                          if (pvRes.ok) setPlannedVisits(await pvRes.json())
+                          try {
+                            const res = await fetch(`/api/planned-visits/${pv.id}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                planned_date: editPlan.planned_date,
+                                planned_time: editPlan.planned_time || null,
+                                party_size: editPlan.party_size ? Number(editPlan.party_size) : null,
+                                has_douhan: editPlan.has_douhan,
+                                has_vip_room: editPlan.has_vip_room,
+                                memo: editPlan.memo || null,
+                                expected_updated_at: pv.updated_at,
+                              }),
+                            })
+                            const result = await res.json()
+                            if (!res.ok) throw new Error(result?.error || '来店予定を保存できませんでした')
+                            setPlannedVisits(list => list.map(item => item.id === pv.id ? { ...item, ...result } : item))
+                            setEditingPlanId(null)
+                          } catch (error) {
+                            toast(error instanceof Error ? error.message : '来店予定を保存できませんでした', 'error')
+                          } finally {
+                            setSavingPlan(false)
+                          }
                         }}
                         style={{ flex: 1, padding: '6px', fontSize: 'var(--text-label, 13px)', background: `linear-gradient(135deg, ${C.pink}, ${C.pinkLight})`, color: C.white, border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
                       >
@@ -2510,9 +2531,10 @@ export default function CustomerDetailPanel({
                         予定
                       </span>
                     </div>
-                    <div style={{ fontSize: 'var(--text-caption, 11px)', color: C.pinkMuted, marginTop: '4px', display: 'flex', gap: '12px' }}>
+                    <div style={{ fontSize: 'var(--text-caption, 11px)', color: C.pinkMuted, marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
                       {pv.party_size && <span>{pv.party_size}名</span>}
                       {pv.has_douhan && <span>同伴あり</span>}
+                      {pv.has_vip_room && <span style={{ background: C.vipRoomBg, color: C.vipRoomInk, borderRadius: 4, padding: '0 5px', fontWeight: 700 }}>VIPルーム</span>}
                       {pv.memo && <span>{pv.memo}</span>}
                     </div>
                     <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
@@ -2524,6 +2546,7 @@ export default function CustomerDetailPanel({
                             planned_time: pv.planned_time || '',
                             party_size: pv.party_size ? String(pv.party_size) : '',
                             has_douhan: pv.has_douhan || false,
+                            has_vip_room: Boolean(pv.has_vip_room),
                             memo: pv.memo || '',
                           })
                         }}

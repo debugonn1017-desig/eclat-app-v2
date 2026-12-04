@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       let afterId = 0
       for (;;) {
         const { data, error } = await supabase.from('planned_visits')
-          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,memo,updated_at,group:planned_visit_groups!planned_visits_group_id_fkey(id,party_size,updated_at),customers!inner(customer_name,cast_name)')
+          .select('id,customer_id,planned_date,planned_time,party_size,has_douhan,has_vip_room,memo,updated_at,group:planned_visit_groups!planned_visits_group_id_fkey(id,party_size,updated_at),customers!inner(customer_name,cast_name)')
           .eq('status', '予定').gte('planned_date', from).lt('planned_date', end)
           .gt('id', afterId).order('id').limit(200)
         if (error) return NextResponse.json({ error: '来店予定を取得できませんでした' }, { status: 500 })
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
               ?? { id: shared.id, party_size: shared.party_size, updated_at: shared.updated_at, members: [] }
             calendarGroup.members.push({
               id: item.id, customer_id: item.customer_id, customer_name: item.customer_name,
-              cast_name: item.cast_name, has_douhan: item.has_douhan, memo: item.memo,
+              cast_name: item.cast_name, has_douhan: item.has_douhan, has_vip_room: item.has_vip_room, memo: item.memo,
             })
             groups.set(shared.id, calendarGroup)
             item.group = calendarGroup
@@ -192,7 +192,7 @@ export async function GET(request: NextRequest) {
 }
 
 type PlannedVisitInsert = Pick<PlannedVisit,
-  'customer_id' | 'cast_id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'memo' | 'status'
+  'customer_id' | 'cast_id' | 'planned_date' | 'planned_time' | 'party_size' | 'has_douhan' | 'has_vip_room' | 'memo' | 'status'
 >
 
 function parseCalendarPlan(body: Record<string, unknown>): PlannedVisitInsert | string {
@@ -211,7 +211,8 @@ function parseCalendarPlan(body: Record<string, unknown>): PlannedVisitInsert | 
   return {
     customer_id: customerId, cast_id: castId, status: '予定',
     planned_date: changes.planned_date, planned_time: changes.planned_time ?? null,
-    party_size: changes.party_size ?? null, has_douhan: changes.has_douhan, memo: changes.memo ?? null,
+    party_size: changes.party_size ?? null, has_douhan: changes.has_douhan,
+    has_vip_room: changes.has_vip_room ?? false, memo: changes.memo ?? null,
   }
 }
 
@@ -282,6 +283,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: '来店予定日は必須です' }, { status: 400 })
     }
 
+    if (body.has_vip_room !== undefined && typeof body.has_vip_room !== 'boolean') {
+      return NextResponse.json({ error: 'VIPルームの有無を選んでください' }, { status: 400 })
+    }
+
     // cast_idの決定: リクエストで指定 > 顧客の担当キャスト > ログインユーザー
     let castId = profile.id
     if (body.cast_id) {
@@ -311,6 +316,7 @@ export async function POST(request: Request) {
       planned_time: body.planned_time || null,
       party_size: body.party_size ? Number(body.party_size) : null,
       has_douhan: typeof body.has_douhan === 'boolean' ? body.has_douhan : null,
+      has_vip_room: body.has_vip_room ?? false,
       memo: body.memo || null,
       status: '予定',
     }

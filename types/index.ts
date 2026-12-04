@@ -703,6 +703,7 @@ export interface PlannedVisit {
   planned_time: string | null;
   party_size: number | null;
   has_douhan: boolean | null;
+  has_vip_room: boolean;
   memo: string | null;
   status: PlannedVisitStatus;
   visit_id: number | null;

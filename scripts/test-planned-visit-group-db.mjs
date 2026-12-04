@@ -64,6 +64,7 @@ before(async () => {
   originalId = standalone.id
   original = (await db.query('select to_jsonb(p) as row from planned_visits p where id=$1', [originalId])).rows[0].row
   await db.exec(migration('20261203121600_planned_visit_groups.sql'))
+  await db.exec(migration('20261203192646_planned_visit_vip_room.sql'))
 })
 
 after(async () => { await db?.close() })
@@ -86,25 +87,34 @@ async function seed(customer, date, time = null, memo = null, douhan = false) {
 }
 async function save(user, changes = {}, role = 'authenticated') {
   const input = { date: dates[2], time: '20:30', partySize: 3, douhan: false, memo: null, members: [first, second], cancel: false, ...changes }
-  return (await as(user, 'select public.save_planned_visit_group($1,$2,$3,$4,$5,$6,$7,$8,$9) result', [
+  const vipArgument = input.vipRoom === undefined ? '' : ',$10'
+  return (await as(user, `select public.save_planned_visit_group($1,$2,$3,$4,$5,$6,$7,$8,$9${vipArgument}) result`, [
     input.anchor ?? null, input.version ?? null, input.date, input.time, input.partySize,
     input.douhan, input.memo, JSON.stringify(input.members), input.cancel,
+    ...(vipArgument ? [input.vipRoom] : []),
   ], role))[0].result
 }
 async function members(groupId) {
   return (await db.query(`select id,customer_id,cast_id,group_id,planned_date::text,planned_time,
-    party_size,status,visit_id,updated_at::text,has_douhan,memo
+    party_size,status,visit_id,updated_at::text,has_douhan,has_vip_room,memo
     from planned_visits where group_id=$1 order by customer_id`, [groupId])).rows
 }
 const isDenied = error => error.code === '42501'
 const isConflict = error => error.code === '40001'
 
 test('migration preserves standalone plans and exposes group writes only through the authorized RPC', async () => {
-  assert.deepEqual((await db.query("select to_jsonb(p)-'group_id' as row from planned_visits p where id=$1", [originalId])).rows[0].row, original)
+  const { group_id, has_vip_room, ...existing } = (await db.query(
+    'select to_jsonb(p) as row from planned_visits p where id=$1', [originalId],
+  )).rows[0].row
+  assert.equal(group_id, null)
+  assert.equal(has_vip_room, false)
+  assert.deepEqual(existing, original)
   for (const user of ['viewer', 'cast', 'inactive', 'anonymous']) {
     await assert.rejects(save(user), isDenied)
+    await assert.rejects(save(user, { vipRoom: true }), isDenied)
   }
   await assert.rejects(save('owner', {}, 'anon'), isDenied)
+  await assert.rejects(save('owner', { vipRoom: true }, 'anon'), isDenied)
   await assert.rejects(as('editor', 'insert into planned_visit_groups(planned_date) values($1)', [dates[2]]), isDenied)
 })
 
@@ -199,4 +209,19 @@ test('creates a group from two existing same-day rows without duplicating them',
   assert.deepEqual(rows.map(row => [row.id, row.planned_time, row.memo, row.has_douhan]),
     [[firstPlan.id, '22:00', '最初のお客様', false], [secondPlan.id, '22:00', '別担当のお客様', true]])
   assert.equal((await db.query('select count(*)::int n from planned_visits where planned_date=$1', [date])).rows[0].n, 2)
+})
+
+test('group VIP settings persist on the primary visit across date changes and can be cleared', async () => {
+  const date = dates[10]
+  const group = await save('editor', { date, douhan: true, vipRoom: true })
+  const [anchor, other] = await members(group.group_id)
+  assert.deepEqual([anchor.has_douhan, anchor.has_vip_room, other.has_vip_room], [true, true, false])
+
+  await save('editor', { anchor: anchor.id, version: anchor.updated_at, date: dates[11], douhan: null, members: [] })
+  const [rescheduled] = await members(group.group_id)
+  assert.equal(rescheduled.has_vip_room, true)
+
+  await save('editor', { anchor: anchor.id, version: rescheduled.updated_at, date: dates[11], douhan: null, vipRoom: false, members: [] })
+  const [edited] = await members(group.group_id)
+  assert.deepEqual([edited.has_douhan, edited.has_vip_room], [true, false])
 })

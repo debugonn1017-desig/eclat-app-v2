@@ -70,6 +70,9 @@ export const C = {
   goalBg: '#FAF8F8',
   goalAccent: '#A94464',
   goalBand: '#F2EDF0',
+  vipRoomInk: '#5B3489',
+  vipRoomBg: '#EDE2FA',
+  vipRoomWash: '#F8F3FD',
   // ⭐️会議モード: 承認済みPC表。金額は会議専用の独立した記録。
   meetingNavy: '#0D2D52',
   meetingBlueBand: '#E5EDF8',

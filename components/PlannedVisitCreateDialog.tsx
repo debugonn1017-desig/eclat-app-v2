@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { businessDateJST } from '@/lib/dateUtils'
+import { C } from '@/lib/colors'
 import type { PlannedVisitCalendarItem } from '@/lib/plannedVisitCalendar'
 import CustomerGoalsOverlay from './CustomerGoalsOverlay'
 import PlannedVisitGroupMoveDialog from './PlannedVisitGroupMoveDialog'
@@ -53,6 +54,7 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
   const [time, setTime] = useState(originalTime)
   const [partySize, setPartySize] = useState(String(originalSize ?? ''))
   const [hasDouhan, setHasDouhan] = useState(Boolean(plan?.has_douhan))
+  const [vipRoomDraft, setVipRoomDraft] = useState<boolean | null>(null)
   const [memo, setMemo] = useState(plan?.memo ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -80,11 +82,19 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
   const anchorName = plan?.customer_name || (primary.customer && plannedVisitCustomerName(primary.customer))
   const people = partySize === '' ? null : Number(partySize)
   const distinctPeople = new Set([...usedIds, ...addedPeople.flatMap(person => person.customer ? [String(person.customer.id)] : [])])
+  const existingForPerson = (person: PlannedVisitPerson) =>
+    existingPlans.filter(item => item.customer_id === String(person.customer?.id))
+  const linkedPlan = (person: PlannedVisitPerson) => existingForPerson(person).find(item => (
+    !item.group && item.id === person.existingPlan?.id && item.updated_at === person.existingPlan.updated_at
+  ))
+  const linkedPrimary = !plan && isGroup ? linkedPlan(primary) : undefined
+  const hasVipRoom = vipRoomDraft ?? Boolean(linkedPrimary?.has_vip_room ?? plan?.has_vip_room)
   const fields = {
     planned_date: plannedDate,
     planned_time: time || null,
     party_size: people,
     has_douhan: hasDouhan,
+    has_vip_room: hasVipRoom,
     memo: memo.trim() || null,
   }
   const changes = plan ? {
@@ -92,21 +102,16 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
     ...(time !== originalTime ? { planned_time: fields.planned_time } : {}),
     ...(people !== originalSize ? { party_size: people } : {}),
     ...(hasDouhan !== Boolean(plan.has_douhan) ? { has_douhan: hasDouhan } : {}),
+    ...(hasVipRoom !== Boolean(plan.has_vip_room) ? { has_vip_room: hasVipRoom } : {}),
     ...(fields.memo !== (plan.memo?.trim() || null) ? { memo: fields.memo } : {}),
   } : {}
   const hasChanges = Object.keys(changes).length > 0
   const hasUnsavedEdits = hasChanges || additional.length > 0
   const hasSelectedPeople = addedPeople.every(person => person.castId && person.customer)
-  const existingForPerson = (person: PlannedVisitPerson) =>
-    existingPlans.filter(item => item.customer_id === String(person.customer?.id))
-  const linkedPlan = (person: PlannedVisitPerson) => existingForPerson(person).find(item => (
-    !item.group && item.id === person.existingPlan?.id && item.updated_at === person.existingPlan.updated_at
-  ))
   const linkIsReady = addedPeople.every(person => {
     if (!isGroup) return true
     return person.existingPlan ? Boolean(linkedPlan(person)) : existingForPerson(person).length === 0
   })
-  const linkedPrimary = !plan && isGroup && linkedPlan(primary)
   const canSave = plannedDate && hasSelectedPeople && linkIsReady && !existingLoading && !currentLookup?.error
     && (!plan || hasChanges || additional.length > 0)
 
@@ -233,6 +238,7 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
       const saved = await saveRequest({
         ...fields,
         has_douhan: plan && hasDouhan === Boolean(plan.has_douhan) ? plan.has_douhan : hasDouhan,
+        has_vip_room: linkedPrimary && vipRoomDraft === null ? undefined : hasVipRoom,
         members,
       }, '同じ組の来店予定を保存できませんでした。', true)
       if (saved) onSaved({ date: plannedDate, castName: plan?.cast_name ?? castName })
@@ -367,16 +373,23 @@ export default function PlannedVisitCreateDialog({ date, castOptions, initialCas
               onChange={event => setPartySize(event.target.value)} />
           </label>
         </div>
-        {!linkedPrimary && <>
-          <label className={styles.checkbox}>
+        <div className={styles.checkboxes}>
+          {!linkedPrimary && <label className={styles.checkbox}>
             <input type="checkbox" checked={hasDouhan} disabled={busy} onChange={event => setHasDouhan(event.target.checked)} />
             {isGroup && anchorName ? `${anchorName}の同伴` : '同伴'}
+          </label>}
+          <label className={styles.checkbox} style={{ color: C.vipRoomInk }}>
+            <input type="checkbox" checked={hasVipRoom} disabled={busy} style={{ accentColor: C.vipRoomInk }}
+              onChange={event => setVipRoomDraft(event.target.checked)} />
+            {isGroup && anchorName ? `${anchorName}のVIPルーム` : 'VIPルーム'}
           </label>
+        </div>
+        {!linkedPrimary && (
           <label className={styles.field}>
             {isGroup && anchorName ? `${anchorName}のメモ` : 'メモ'} <small>任意</small>
             <textarea rows={3} maxLength={2000} value={memo} disabled={busy} onChange={event => setMemo(event.target.value)} />
           </label>
-        </>}
+        )}
 
         {errorMessage}
         <footer className={styles.footer}>
